@@ -5,7 +5,8 @@
 // the farm needs, as the wallet's provider makes them (src/walletProvider.js): BananaBlocks first and WhatsOnChain when
 // it does not answer, every page of a list, a script's unspent outputs asked alone wherever a bulk answer cannot be
 // trusted, a transaction's bytes taken only when they hash to its id. A copy of the provider's rules, pinned to it by
-// checks/farm-check/site-check.mjs.
+// checks/farm-check/site-check.mjs, but for one: a script's unspent outputs are asked of WhatsOnChain alone, as
+// BananaBlocks indexes only standard scripts by script hash and answers a covenant's with an empty list.
 declare(strict_types=1);
 require_once __DIR__ . '/token.php';
 require_once dirname(__DIR__) . '/wallet/bsv/http.php';
@@ -321,11 +322,16 @@ final class FarmChain
     return $this->parsed[$txId] ??= BsvTx::parse($this->rawTransaction($txId));
   }
 
-  /** One script's unspent outputs, every page, less those already spent by a transaction not in a block. */
+  /**
+   * One script's unspent outputs, every page, less those already spent by a transaction not in a block. Asked of
+   * WhatsOnChain alone: BananaBlocks indexes only standard scripts by script hash, and for a covenant's it answers 200
+   * with an empty list, which would read as nothing unspent.
+   */
   public function unspentByScriptHash(string $scriptHash): array
   {
-    $rows = fx_quiet(fn() => $this->allPages("/script/$scriptHash/unspent/all", 'script-unspent'));
-    if ($rows === null) $rows = $this->allPages("/script/$scriptHash/unspent", 'script-unspent') ?? [];
+    $pages = fn(string $path) => ($r = $this->pagesFrom(FX_WOC, $path, 'script-unspent')) === FX_NOT_FOUND ? null : $r;
+    $rows = fx_quiet(fn() => $pages("/script/$scriptHash/unspent/all"));
+    if ($rows === null) $rows = $pages("/script/$scriptHash/unspent") ?? [];
     $out = [];
     foreach ($rows as $u)
       if (is_array($u) && ($u['isSpentInMempoolTx'] ?? null) !== true)

@@ -12,7 +12,8 @@
 // - with the chain down, the farm proved before stands;
 // - one read at a time; a read cut short keeps what it did, and the next goes on and finishes, nothing asked twice;
 // - after a read, only the answers it used are kept;
-// - an egg or bird arriving, its output not yet in a block, is drawn by the read after it arrives;
+// - an egg or bird arriving, its output not yet in a block, is drawn by the read after it arrives, its script asked of
+//   WhatsOnChain alone (BananaBlocks answers a covenant's with an empty list);
 // - a bird whose transaction is not yet in a block is drawn waiting, and is proved once its block has come, by
 //   WhatsOnChain where BananaBlocks does not answer;
 // - the site answers nothing but GET.
@@ -302,7 +303,8 @@ try {
 } finally { rmSync(swapDir, { recursive: true, force: true }) }
 
 // An egg or bird arriving: its output is listed among those not yet in a block, so the read asks for that script's
-// unspent outputs alone. Here the bird arrives so, the rest of the chain as recorded
+// unspent outputs alone, of WhatsOnChain: BananaBlocks indexes only standard scripts by script hash and answers a
+// covenant's with an empty list, as it does here. Here the bird arrives so, the rest of the chain as recorded
 const bird = V.shown.find((s) => s.what.startsWith('bird'))
 const birdTx = bird.outpoint.split(':')[0], birdAt = Number(bird.outpoint.split(':')[1])
 const isBird = (u) => u.tx_hash === birdTx && u.tx_pos === birdAt
@@ -314,12 +316,15 @@ if (at < 0) throw new Error("the recorded bird is in no script's unspent outputs
 const birdScript = JSON.parse(inBlockKey.slice(inBlockKey.indexOf(' {') + 1)).scripts[at]
 inBlock[at].unspent = inBlock[at].unspent.filter((u) => !isBird(u))
 notYet[at].result.push({ height: 0, tx_pos: birdAt, tx_hash: birdTx, value: 1 })
-const oneScript = `GET ${BANANA}/script/${birdScript}/unspent/all`
+const oneScript = `GET ${WOC}/script/${birdScript}/unspent/all`, bananaScript = `GET ${BANANA}/script/${birdScript}/unspent/all`
 const arrivingAnswers = { ...V.answers,
   [inBlockKey]: { status: 200, text: JSON.stringify(inBlock) },
   [notYetKey]: { status: 200, text: JSON.stringify(notYet) },
   [oneScript]: { status: 200, text: JSON.stringify({ script: birdScript, error: '',
-    result: [{ height: 0, tx_pos: birdAt, tx_hash: birdTx, value: 1, isSpentInMempoolTx: false, status: 'unconfirmed' }] }) } }
+    result: [{ height: 0, tx_pos: birdAt, tx_hash: birdTx, value: 1, isSpentInMempoolTx: false, status: 'unconfirmed' }] }) },
+  [bananaScript]: { status: 200, text: JSON.stringify({ script: birdScript, result: [], error: '' }) } }
+// the wallet's provider still asks BananaBlocks first for a script: it is read as if that answer were WhatsOnChain's
+const walletAsWoc = (answers) => ({ ...answers, [bananaScript]: answers[oneScript] })
 const chainDir = mkdtempSync(join(tmpdir(), 'farm-chain-'))
 const chainFile = join(chainDir, 'answers.json')
 const chainOf = (answers) => writeFileSync(chainFile, JSON.stringify({ ...V, answers }))
@@ -329,9 +334,10 @@ try {
   try {
     arriving.set('now', t0)
     const a1 = await arriving.visit()
-    ok(a1.lines === shownLines && arriving.asked().includes(oneScript) && arriving.asked().every((x) => !x.startsWith('MISSING')),
-      `the bird arriving, the farm shows ${a1.lines}, its script asked alone ${arriving.asked().filter((x) => x === oneScript).length} times`)
-    ok(JSON.stringify(sitesFarm((await arriving.answer()).farm)) === JSON.stringify(await walletFarm(arrivingAnswers)), 'the bird arriving, the site proved another farm than the wallet reads')
+    const asked = (u) => arriving.asked().filter((x) => x === u).length
+    ok(a1.lines === shownLines && asked(oneScript) > 0 && asked(bananaScript) === 0 && arriving.asked().every((x) => !x.startsWith('MISSING')),
+      `the bird arriving, the farm shows ${a1.lines}, its script asked alone of WhatsOnChain ${asked(oneScript)} times, of BananaBlocks ${asked(bananaScript)}`)
+    ok(JSON.stringify(sitesFarm((await arriving.answer()).farm)) === JSON.stringify(await walletFarm(walletAsWoc(arrivingAnswers))), 'the bird arriving, the site proved another farm than the wallet reads')
   } finally { arriving.stop() }
 
   // A bird whose own transaction is not yet in a block: BananaBlocks answers its proof 404 "Transaction not
@@ -347,7 +353,7 @@ try {
     await waiting.visit()
     const w1 = (await waiting.answer()).farm
     ok(birdIn(w1)?.walk?.result === 'proved' && linesOf(w1.map((t) => farm.walkLine(t.walk))) === shownLines, `the bird not yet in a block, the farm shows ${said(w1)}`)
-    ok(JSON.stringify(sitesFarm(w1)) === JSON.stringify(await walletFarm(notMined)), 'the bird not yet in a block, the site proved another farm than the wallet reads')
+    ok(JSON.stringify(sitesFarm(w1)) === JSON.stringify(await walletFarm(walletAsWoc(notMined))), 'the bird not yet in a block, the site proved another farm than the wallet reads')
     waiting.set('now', t0 + R + 60)
     await waiting.visit()
     const birdAsked = waiting.asked().filter((x) => x === birdProof || x === birdWoc).length
