@@ -323,8 +323,6 @@ const arrivingAnswers = { ...V.answers,
   [oneScript]: { status: 200, text: JSON.stringify({ script: birdScript, error: '',
     result: [{ height: 0, tx_pos: birdAt, tx_hash: birdTx, value: 1, isSpentInMempoolTx: false, status: 'unconfirmed' }] }) },
   [bananaScript]: { status: 200, text: JSON.stringify({ script: birdScript, result: [], error: '' }) } }
-// the wallet's provider still asks BananaBlocks first for a script: it is read as if that answer were WhatsOnChain's
-const walletAsWoc = (answers) => ({ ...answers, [bananaScript]: answers[oneScript] })
 const chainDir = mkdtempSync(join(tmpdir(), 'farm-chain-'))
 const chainFile = join(chainDir, 'answers.json')
 const chainOf = (answers) => writeFileSync(chainFile, JSON.stringify({ ...V, answers }))
@@ -337,7 +335,7 @@ try {
     const asked = (u) => arriving.asked().filter((x) => x === u).length
     ok(a1.lines === shownLines && asked(oneScript) > 0 && asked(bananaScript) === 0 && arriving.asked().every((x) => !x.startsWith('MISSING')),
       `the bird arriving, the farm shows ${a1.lines}, its script asked alone of WhatsOnChain ${asked(oneScript)} times, of BananaBlocks ${asked(bananaScript)}`)
-    ok(JSON.stringify(sitesFarm((await arriving.answer()).farm)) === JSON.stringify(await walletFarm(walletAsWoc(arrivingAnswers))), 'the bird arriving, the site proved another farm than the wallet reads')
+    ok(JSON.stringify(sitesFarm((await arriving.answer()).farm)) === JSON.stringify(await walletFarm(arrivingAnswers)), 'the bird arriving, the site proved another farm than the wallet reads')
   } finally { arriving.stop() }
 
   // A bird whose own transaction is not yet in a block: BananaBlocks answers its proof 404 "Transaction not
@@ -353,7 +351,7 @@ try {
     await waiting.visit()
     const w1 = (await waiting.answer()).farm
     ok(birdIn(w1)?.walk?.result === 'proved' && linesOf(w1.map((t) => farm.walkLine(t.walk))) === shownLines, `the bird not yet in a block, the farm shows ${said(w1)}`)
-    ok(JSON.stringify(sitesFarm(w1)) === JSON.stringify(await walletFarm(walletAsWoc(notMined))), 'the bird not yet in a block, the site proved another farm than the wallet reads')
+    ok(JSON.stringify(sitesFarm(w1)) === JSON.stringify(await walletFarm(notMined)), 'the bird not yet in a block, the site proved another farm than the wallet reads')
     waiting.set('now', t0 + R + 60)
     await waiting.visit()
     const birdAsked = waiting.asked().filter((x) => x === birdProof || x === birdWoc).length
