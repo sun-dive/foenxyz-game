@@ -4,13 +4,15 @@
 // its own locking script, as its page draws one (draw.js): a bird grown to its stage on its rock, an egg in its nest in
 // its family's colours. A tap on one walks up to it, and its details are typed out over it: the wallet's facts and its
 // line back to the first egg, then its own menu of replays (replay.js), from its life as the site followed it back.
-// The world draws at once; the
-// eggs and birds come from the site's one answer (farm.js). three.js, shapes.js, lowpoly.js and looks.js are the
+// Over it the real sky (sky.js): the stars and the Milky Way as they stand over the farm at the nearest midnight, and the
+// Moon where it is, at its phase. The world draws at once; the eggs and birds, and the sky's turn, come from the site's
+// one answer (farm.js). three.js, shapes.js, lowpoly.js and looks.js are the
 // genesis's own (draw-copy/), run before this. The lines taken from the wallet's app and the genesis's pages are named
 // where they are copied; checks/home/home-check.mjs pins them.
-import { readFarm, walkLine } from './farm.js?v=3'
+import { readFarm, walkLine } from './farm.js?v=4'
 import { FOENXYZ_PHASE } from './wallet-copy/src/foenxyz.js'
 import { makeReplays } from './replay.js?v=1'
+import { makeSky } from './sky.js?v=1'
 
 const { rng, jitter, glow } = FOEN.shapes, lowpoly = FOEN.lowpoly
 const { EGG, TRAITS, fieldsOf, numberOf, looksOf } = FOEN.genesis
@@ -116,7 +118,8 @@ scene.background = new THREE.Color('#03060d')
 scene.fog = new THREE.Fog('#1a2440', 24, 150)
 const solids = [] // circles the player cannot walk into: { x, z, r }
 
-// the sky travels with the player: a dome dark overhead and lighter at the horizon, stars, the galaxy, the moon
+// the sky travels with the player: a dome dark overhead and lighter at the horizon, then the real stars, the Milky Way
+// and the Moon, turned once the site's answer says when (sky.js)
 const sky = new THREE.Group()
 scene.add(sky)
 {
@@ -133,25 +136,9 @@ scene.add(sky)
     depthWrite: false, toneMapped: false }))
   dome.renderOrder = -1
   sky.add(dome)
-  const R = rng(99), pos = []
-  for (let i = 0; i < 2600; i++) {
-    const a = R() * Math.PI * 2, y = 0.04 + R() * 0.96, r = Math.sqrt(1 - y * y)
-    pos.push(Math.cos(a) * r * 250, y * 250, Math.sin(a) * r * 250)
-  }
-  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  sky.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: '#dfe6ff', size: 1.1, fog: false, transparent: true, opacity: 0.85 })))
-  const lit = (s) => { s.material.fog = false; sky.add(s); return s }
-  for (let i = 0; i < 16; i++) lit(glow(THREE, '#ffffff', (0.9 + R() * 0.8) * 3.1, 0.9)).position.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])
-  const band = lit(glow(THREE, '#3a4c86', 1, 0.3)); band.scale.set(330, 52, 1); band.material.rotation = 0.5
-  band.position.set(7, 37, -260)
-  const m = document.createElement('canvas'); m.width = m.height = 128
-  const mg = m.getContext('2d')
-  mg.fillStyle = '#f4f1e6'; mg.beginPath(); mg.arc(64, 64, 40, 0, Math.PI * 2); mg.fill()
-  mg.globalCompositeOperation = 'destination-out'; mg.beginPath(); mg.arc(82, 52, 38, 0, Math.PI * 2); mg.fill()
-  const moon = lit(new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(m) })))
-  moon.scale.set(19, 19, 1); moon.position.set(-56, 50, -250)
-  lit(glow(THREE, '#8ea6ff', 44, 0.25)).position.copy(moon.position)
 }
+const heavens = makeSky({ THREE, glow })
+sky.add(heavens.group)
 
 // far mountains all the way round, above the valley's rim
 {
@@ -635,4 +622,4 @@ const inApp = /FBAN|FBAV|FB_IAB|Instagram|\bLine\/|MicroMessenger|BytedanceWebvi
   || (/iPhone|iPad|iPod/.test(ua) && !/Safari\//.test(ua))
 document.getElementById('in-app').hidden = !inApp
 
-readFarm({ changed: place })
+readFarm({ changed: (rows, answer) => { place(rows); heavens.set(answer?.sky) } })

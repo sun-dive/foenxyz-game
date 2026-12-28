@@ -36,6 +36,35 @@ The genesis egg's file
   its own licence beside it: the Apache License 2.0.
 
 ----------------------------------------------------------------------
+The farm's sky
+----------------------------------------------------------------------
+
+  The Yale Bright Star Catalogue, 5th revised edition (Hoffleit and
+  Warren, 1991), public domain: its 9,096 stars to the naked-eye limit,
+  packed in site/game/sky/stars.bin.
+
+  Used for: the stars of the farm's sky.
+
+  Deep Star Maps 2020, NASA's Scientific Visualization Studio (Ernie
+  Wright, USRA), September 2020, visualization #4851:
+  https://science.nasa.gov/svs/deep-star-maps-2020/
+  Made from the Hipparcos-2, Tycho-2 and Gaia Data Release 2 catalogues
+  (Gaia: ESA). Its Milky Way in celestial coordinates, at 2560 x 1280, is
+  site/game/sky/milkyway.webp. NASA's images are not copyrighted in the
+  United States.
+
+  Used for: the Milky Way of the farm's sky.
+
+  Paul Schlyter, "Computing planetary positions - a tutorial with worked
+  examples", https://stjarnhimlen.se/comp/tutorial.html: the method that
+  site/farm-server/farm/sky.php follows for the Sun, the Moon and its
+  perturbations, the sidereal time, the Moon's phase and the precession.
+
+  JPL Horizons, NASA's Jet Propulsion Laboratory, https://ssd.jpl.nasa.gov/:
+  checks/sky/horizons-moon.txt, the Moon's place and lit part as Horizons
+  gave them, which checks/sky/sky-check.mjs holds sky.php to.
+
+----------------------------------------------------------------------
 
 The MIT License
 

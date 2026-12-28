@@ -18,15 +18,18 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://foen.xyz/og-banner.jpg">
 <meta name="twitter:image:alt" content="A foenxyz's life on the farm at night: an egg in its nest, the egg hatching, the grown phoenix, the phoenix in flight with its wings raised, and its burst into light, under the foen.xyz wordmark.">
-<!-- Fetched as the page loads, all at once: the site's one answer, the genesis's drawing code and every script the page runs -->
+<!-- Fetched as the page loads, all at once: the site's one answer, the sky's stars, the genesis's drawing code and every
+     script the page runs -->
 <link rel="preload" href="farm.php" as="fetch" crossorigin>
+<link rel="preload" href="sky/stars.bin" as="fetch" crossorigin>
 <script defer src="draw-copy/three.js"></script>
 <script defer src="draw-copy/shapes.js"></script>
 <script defer src="draw-copy/lowpoly.js"></script>
 <script defer src="draw-copy/looks.js"></script>
-<link rel="modulepreload" href="home.js?v=4">
-<link rel="modulepreload" href="farm.js?v=3">
+<link rel="modulepreload" href="home.js?v=5">
+<link rel="modulepreload" href="farm.js?v=4">
 <link rel="modulepreload" href="replay.js?v=1">
+<link rel="modulepreload" href="sky.js?v=1">
 <link rel="modulepreload" href="wallet-copy/impl/js/bytes.mjs">
 <link rel="modulepreload" href="wallet-copy/src/foenxyz.js">
 <style>
@@ -60,4 +63,4 @@
 <body>
 <div class="mark">foen.xyz</div>
 <p class="in-app" id="in-app" hidden>To play, open foen.xyz in your phone's browser.<small>Tap ⋯ or ⋮, then Open in browser.</small></p>
-<script type="module" src="home.js?v=4"></script>
+<script type="module" src="home.js?v=5"></script>

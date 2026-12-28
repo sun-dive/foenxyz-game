@@ -3,7 +3,8 @@
 // The farm on foen.xyz (design doc §1: the site remembers the farm's history and proves each egg and bird once; build
 // plan Phase 5, step 1). Neither the page nor any visitor asks a chain service; only the site does.
 // - GET: the farm as the site last proved it, each egg and bird with its script and its line back to the first egg,
-//   so the page draws it at once; `reading` while the site is reading the chain.
+//   so the page draws it at once; `reading` while the site is reading the chain; and the sky over the farm at the
+//   nearest midnight, its stars' turn and its Moon (farm-server/farm/sky.php).
 // - A GET that finds the farm last read FARM_RECHECK ago or more, or a read left unfinished, starts a read once its
 //   answer has gone (farm-server/farm/read.php): what the farm's key holds, and each egg and bird walked back, every
 //   step proved once and kept for good. One read at a time; it stops after a set time and the next goes on.
@@ -17,6 +18,7 @@ declare(strict_types=1);
 
 $farmLib = __DIR__ . (is_dir(__DIR__ . '/../farm-server') ? '/../farm-server' : '/../foenxyz-farm-server');
 require_once "$farmLib/farm/read.php";
+require_once "$farmLib/farm/sky.php";
 
 const FARM_ADDRESS = '13ppt9MvDx6CqL68wFWE16fDUEcwJL6qEb';
 // Its eggs and birds name their holder by public key; the farm's address is this key's hash.
@@ -51,7 +53,8 @@ function farm_main(array $conf): void
   }
   $farm = farm_load($conf, 'farm.json');
   $start = farm_due($conf, $farm) && !farm_reading($conf);
-  $text = json_encode(['farm' => $farm['farm'] ?? [], 'reading' => $start || farm_reading($conf)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+  $text = json_encode(['farm' => $farm['farm'] ?? [], 'reading' => $start || farm_reading($conf), 'sky' => farm_sky((int)$conf['now'])],
+    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
     ?: '{"farm":[],"reading":false}';
   // A browser that has this answer already is told so, and keeps its copy
   $tag = substr(hash('sha256', $text), 0, 32);

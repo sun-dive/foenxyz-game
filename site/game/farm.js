@@ -36,13 +36,14 @@ export function rowsOf(farm) {
   })
 }
 
-// The farm as its page shows it: the site's one answer, drawn at once, and again while the site reads the chain.
+// The farm as its page shows it: the site's one answer, drawn at once, and again while the site reads the chain;
+// changed(rows, answer) is given the answer too, for its sky.
 export async function readFarm({ endpoint = farmPhp(), changed = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   let rows = []
   for (let i = 0; ; i++) {
     let j = null
     try { j = await (await fetch(endpoint)).json() } catch { }
-    if (j != null) { rows = rowsOf(j.farm); changed(rows) }
+    if (j != null) { rows = rowsOf(j.farm); changed(rows, j) }
     if (!j?.reading || i >= AGAIN_TIMES) return rows
     await wait(AGAIN_MS)
   }
