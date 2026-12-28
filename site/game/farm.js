@@ -26,13 +26,13 @@ const farmPhp = () => new URL('farm.php', import.meta.url).href
 const AGAIN_MS = 15000 // while the site reads the chain, how long before the page asks it again
 const AGAIN_TIMES = 16 // and how many times at most: four minutes, as long as a read may take
 
-/** The site's farm as the page draws it: each egg and bird, its state read from its own script, and its walk. */
+/** The site's farm as the page draws it: each egg and bird, its state read from its own script, its walk and its life. */
 export function rowsOf(farm) {
   return (Array.isArray(farm) ? farm : []).flatMap((t) => {
     const [txId, at] = String(t?.outpoint ?? '').split(':')
     const state = typeof t?.script === 'string' && /^[0-9a-f]+$/.test(t.script) ? parseFoenxyzScript(fromHex(t.script)) : null
     if (!/^[0-9a-f]{64}$/.test(txId) || !/^\d+$/.test(at ?? '') || state == null) return []
-    return [{ txId, outputIndex: Number(at), lockHex: t.script, satoshis: t.satoshis, ...(t.height ? { height: t.height } : {}), state, walk: t.walk ?? null }]
+    return [{ txId, outputIndex: Number(at), lockHex: t.script, satoshis: t.satoshis, ...(t.height ? { height: t.height } : {}), state, walk: t.walk ?? null, life: t.life ?? null }]
   })
 }
 

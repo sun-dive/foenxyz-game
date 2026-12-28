@@ -3,12 +3,14 @@
 // clearing of render/world.html, walked round by tap, drag or keys. Each is drawn by the genesis egg's drawing code from
 // its own locking script, as its page draws one (draw.js): a bird grown to its stage on its rock, an egg in its nest in
 // its family's colours. A tap on one walks up to it, and its details are typed out over it: the wallet's facts and its
-// line back to the first egg. The world draws at once; the
+// line back to the first egg, then its own menu of replays (replay.js), from its life as the site followed it back.
+// The world draws at once; the
 // eggs and birds come from the site's one answer (farm.js). three.js, shapes.js, lowpoly.js and looks.js are the
 // genesis's own (draw-copy/), run before this. The lines taken from the wallet's app and the genesis's pages are named
 // where they are copied; checks/home/home-check.mjs pins them.
-import { readFarm, walkLine } from './farm.js?v=2'
+import { readFarm, walkLine } from './farm.js?v=3'
 import { FOENXYZ_PHASE } from './wallet-copy/src/foenxyz.js'
+import { makeReplays } from './replay.js?v=1'
 
 const { rng, jitter, glow } = FOEN.shapes, lowpoly = FOEN.lowpoly
 const { EGG, TRAITS, fieldsOf, numberOf, looksOf } = FOEN.genesis
@@ -40,6 +42,7 @@ const NEAR = 7 // a thing's details show while the player stands this close to i
 let chosen = null // the egg or bird tapped: { it, from }, from the time its typing began, null until the player is beside it
 function choose (it) {
   if (chosen?.it === it) return
+  if (playing) endReplay()
   if (chosen) chosen.it.el.hidden = true
   chosen = it == null ? null : { it, from: null }
   if (it) it.typed = -1
@@ -64,6 +67,8 @@ function typeOut (it, n) {
     d.append(rest)
     return d
   }))
+  // once all is typed, its replays, from its life as the site followed it back
+  if (n >= it.total && it.life) it.el.append(menuOf(it))
 }
 
 // ---- the land: a clearing in a wide valley; hAt gives the ground's height anywhere ----
@@ -276,6 +281,7 @@ function placeBird (it) {
   // its head, and the label over it, where a grown bird's would be, scaled about its feet as the bird is
   const about = (x, y, z) => world(fx + (x - fx) * size, fy + (y - fy) * size, fz + (z - fz) * size)
   it.bird = bird; it.size = size
+  it.unit = unit; it.ground = ground // where its replays are drawn
   it.center = world(0, 0, 0.3)
   it.look = about(0.15, 1.75, 0.2)
   it.anchor = about(0, 3.55, 0)
@@ -299,13 +305,21 @@ function placeEgg (it) {
   scene.add(stone)
   const g = lowpoly.drawEgg(THREE, it.traits, [it.x, base + 0.1, it.z], { family: true })
   scene.add(g)
+  it.egg = g // hidden while its replay shows where it came from
   it.light = g.children.find(o => o.isPointLight)
   it.halo = g.children.find(o => o.isSprite)
   it.center = new THREE.Vector3(it.x, base, it.z)
   it.look = new THREE.Vector3(it.x, base + 0.45, it.z)
   it.anchor = new THREE.Vector3(it.x, base + 1.3, it.z)
   solids.push({ x: it.x, z: it.z, r: 0.95 })
-  it.parts = [stone, g, shadow(it.x, it.z, 1.1)]
+  // where its replay draws the bird that burst into it, if one did: a bird's frame, its stone for the rock, the bird's
+  // left side to the middle
+  const th = -it.a, cos = Math.cos(th), sin = Math.sin(th), unit = new THREE.Group()
+  unit.position.set(it.x, base, it.z); unit.rotation.y = th
+  scene.add(unit)
+  it.unit = unit
+  it.ground = (lx, lz) => Math.max(Math.hypot(lx, lz) < 0.54 ? 0.1 : -Infinity, hAt(it.x + lx * cos + lz * sin, it.z - lx * sin + lz * cos) - base + 0.04)
+  it.parts = [stone, g, shadow(it.x, it.z, 1.1), unit]
   it.standFrom = (p) => away(it.center, p, 2.3)
   it.parts.push(hitColumn(it, 0.65, 1.2, it.center))
 }
@@ -322,6 +336,42 @@ const freed = (o) => o.traverse((x) => {
   if (!SHARED.has(x.geometry)) x.geometry?.dispose()
   for (const mt of [x.material].flat()) if (mt != null && !SHARED.has(mt)) mt.dispose()
 })
+// ---- the replays: a tapped egg's or bird's own menu under its details, two for a bird, one for an egg; a replay
+// plays where it stands, its lines in its label, the view turned to it, and ends with the egg or bird as it stands now,
+// the player back where they stood; one who drags, walks or zooms while it plays has the view to themselves ----
+let replay = null // made at the first replay, once the camera is
+let playing = null
+function menuOf (it) {
+  const m = document.createElement('div')
+  m.className = 'menu'
+  const kinds = it.kind === 'bird' ? [['burstHatch', 'Burst and hatch'], ['hatchNow', 'Hatch to now']] : [['burst', 'Burst']]
+  for (const [kind, label] of kinds) {
+    const b = document.createElement('button')
+    b.type = 'button'; b.textContent = `▶ ${label}`
+    b.addEventListener('click', (e) => { e.stopPropagation(); playReplay(it, kind) })
+    m.append(b)
+  }
+  return m
+}
+function playReplay (it, kind) {
+  if (playing) endReplay()
+  replay ??= makeReplays({ THREE, scene, camera, lowpoly, glow, rng, env, traitsOf: (hex) => ({ ...TRAITS, ...looksOf(fromHex(hex)) }) })
+  playing = replay.start(it, kind)
+  playing.home = { x: me.x, z: me.z }
+}
+// ended: the replay ran its course, so the view turns back to the egg or bird and the player walks back to where they
+// stood, unless they took the view while it played
+function endReplay (ended = false) {
+  const it = playing.it, { free, home } = playing
+  replay.stop(playing)
+  playing = null
+  delete it.el.dataset.replay
+  if (chosen?.it === it) {
+    it.typed = it.total; typeOut(it, it.total)
+    if (ended && !free) walkTo(home.x, home.z, it.look)
+  }
+}
+
 function place (rows) {
   const at = (r) => `${r.txId}:${r.outputIndex}`
   if (rows.map(at).join() !== items.map((it) => at(it.r)).join()) {
@@ -367,6 +417,7 @@ function place (rows) {
   // typed again as it now reads, from where it was
   items.forEach((it, i) => {
     it.r = rows[i]
+    it.life = it.r.life ?? null
     const f = facts(it.r.state), [name, ...rest] = f.title.split(' · ')
     it.lines = [name, rest.join(' · '), ...f.lines, walkLine(it.r.walk)]
     it.total = it.lines.reduce((a, l) => a + [...l].length + 1, -1)
@@ -436,6 +487,7 @@ function step (dt) {
   const f = has('w', 'arrowup') - has('s', 'arrowdown'), s = has('d') - has('a'), t = has('arrowleft', 'q') - has('arrowright', 'e')
   if (f || s || t) {
     walk = null
+    if (playing) playing.free = true
     me.yaw += t * 1.6 * dt
     const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw), rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw)
     moveBy((fx * f + rx * s) * SPEED * dt, (fz * f + rz * s) * SPEED * dt)
@@ -486,11 +538,12 @@ el.addEventListener('pointermove', (e) => {
       me.yaw += dx * 0.005
       me.pitch = clamp(me.pitch + dy * 0.005, -1.3, 1.3)
       if (walk) walk.free = true
+      if (playing) playing.free = true
     }
   } else if (pointers.size === 2) {
     press = null
     const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1])
-    if (pinch) { walk = null; moveBy(-Math.sin(me.yaw) * (d - pinch) * 0.03, -Math.cos(me.yaw) * (d - pinch) * 0.03) }
+    if (pinch) { walk = null; if (playing) playing.free = true; moveBy(-Math.sin(me.yaw) * (d - pinch) * 0.03, -Math.cos(me.yaw) * (d - pinch) * 0.03) }
     pinch = d
   }
 })
@@ -503,6 +556,7 @@ el.addEventListener('pointerup', lift)
 el.addEventListener('pointercancel', lift)
 el.addEventListener('wheel', (e) => {
   e.preventDefault(); walk = null
+  if (playing) playing.free = true
   const k = e.deltaY < 0 ? 0.7 : -0.7
   moveBy(-Math.sin(me.yaw) * k, -Math.cos(me.yaw) * k)
 }, { passive: false })
@@ -537,13 +591,32 @@ function frame (now) {
     if (chosen.from == null && walk == null && d < NEAR) chosen.from = now
     else if (chosen.from != null && d > NEAR + 1) choose(null)
   }
+  // a replay under way: its lines in the label, its name over them, and the view on it, until it ends
+  if (playing) {
+    const r = replay.update(playing, t)
+    if (r == null) endReplay(true)
+    else {
+      playing.anchor = r.anchor
+      if (!playing.free) {
+        if (r.look) turn(aim(r.look), dt * 3.5)
+        if (r.stand) { const k = Math.min(1, dt * 3.5); moveBy((r.stand.x - me.x) * k, (r.stand.z - me.z) * k) }
+      }
+      if (chosen?.it === playing.it) {
+        const it = playing.it, key = r.lines.join('\n')
+        if (it.el.dataset.replay !== key) {
+          it.el.dataset.replay = key
+          it.el.replaceChildren(...[it.lines[0], ...r.lines].map((l, k) => { const d = document.createElement('div'); if (k === 0) d.className = 'name'; d.textContent = l; return d }))
+        }
+      }
+    }
+  }
   if (chosen?.from != null) {
     const it = chosen.it, n = Math.min(it.total, Math.floor((now - chosen.from) / TYPE_MS))
-    if (n !== it.typed) { it.typed = n; typeOut(it, n) }
+    if (n !== it.typed && playing?.it !== it) { it.typed = n; typeOut(it, n) }
     v3.copy(it.look).project(camera)
     it.el.hidden = !(v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1)
     if (!it.el.hidden) {
-      v3.copy(it.anchor).project(camera)
+      v3.copy((playing?.it === it && playing.anchor) || it.anchor).project(camera)
       const w = it.el.offsetWidth / 2 + 6, h = it.el.offsetHeight + 4
       it.el.style.left = clamp((v3.x + 1) / 2 * innerWidth, w, innerWidth - w) + 'px'
       it.el.style.top = clamp((1 - v3.y) / 2 * innerHeight, h + 8, innerHeight - 8) + 'px'

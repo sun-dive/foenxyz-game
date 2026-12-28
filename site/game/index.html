@@ -24,8 +24,9 @@
 <script defer src="draw-copy/shapes.js"></script>
 <script defer src="draw-copy/lowpoly.js"></script>
 <script defer src="draw-copy/looks.js"></script>
-<link rel="modulepreload" href="home.js?v=3">
-<link rel="modulepreload" href="farm.js?v=2">
+<link rel="modulepreload" href="home.js?v=4">
+<link rel="modulepreload" href="farm.js?v=3">
+<link rel="modulepreload" href="replay.js?v=1">
 <link rel="modulepreload" href="wallet-copy/impl/js/bytes.mjs">
 <link rel="modulepreload" href="wallet-copy/src/foenxyz.js">
 <style>
@@ -40,6 +41,10 @@
   .tag .cur { display: inline-block; width: 1ch; height: 1.15em; margin-right: -1ch; vertical-align: text-bottom;
     background: currentColor; box-shadow: 0 0 6px #000; }
   .tag .cur.blink { animation: blink 1.06s steps(1, end) infinite; }
+  /* a tapped one's replays, under its details: the label passes taps through, its buttons take them */
+  .tag .menu { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; pointer-events: auto; }
+  .tag .menu button { font: inherit; font-size: 14px; color: #1b1206; background: #f3c76a; border: 0; border-radius: 10px;
+    padding: 8px 12px; min-height: 36px; cursor: pointer; text-shadow: none; }
   @keyframes blink { 50% { opacity: 0; } }
   .hint { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
     color: #cfd6ee; font: 14px/1.3 system-ui, sans-serif; text-align: center; width: max-content;
@@ -55,4 +60,4 @@
 <body>
 <div class="mark">foen.xyz</div>
 <p class="in-app" id="in-app" hidden>To play, open foen.xyz in your phone's browser.<small>Tap ⋯ or ⋮, then Open in browser.</small></p>
-<script type="module" src="home.js?v=3"></script>
+<script type="module" src="home.js?v=4"></script>
