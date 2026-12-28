@@ -81,6 +81,7 @@ final class FxWalk
   /** @var array<string,?BsvTx> */ private array $read = [];
   /** @var array<string,array> */ private array $walked = [];
   /** @var array<string,array{0:int,1:string}> */ private array $proven = [];
+  /** @var array<string,?string> */ private array $parent = [];
 
   /** @param array<string,int>|null $known the outpoints already proved, each with its steps back to the first egg */
   public function __construct(private array $deps, private string $genesis = FX_GENESIS, private ?array $known = null) {}
@@ -155,7 +156,7 @@ final class FxWalk
       }
       $back = $this->from($id, $input['vout'], $depth + 1);
       $r = $back['result'] === 'proved' && $birthWaits ? ['result' => 'waiting', 'steps' => $back['steps'], 'waiting' => 1] : $back;
-      if ($r['result'] === 'proved') return $r;
+      if ($r['result'] === 'proved') return $r + ['from' => "$id:{$input['vout']}"];
       if ($best === null || FX_RANK[$r['result']] > FX_RANK[$best['result']]) $best = $r;
     }
     return $best ?? self::fail($fault ?? fx_short($txid) . ' spends no foenxyz token, so it does not go back to the first egg', $depth);
@@ -180,6 +181,7 @@ final class FxWalk
       if ($back['result'] === 'waiting') return ['result' => 'waiting', 'steps' => $back['steps'] + 1, 'waiting' => 1];
     }
     $this->proven[$at] = [$back['steps'] + 1, bin2hex($tx->outputs[$vout]['script'])];
+    $this->parent[$at] = $at === $this->genesis ? null : $back['from'];
     return ['result' => 'proved', 'steps' => $back['steps'] + 1];
   }
 
@@ -195,6 +197,9 @@ final class FxWalk
     foreach ($this->proven as $o => [$n, $s]) $out[] = [$o, $n, $s];
     return $out;
   }
+
+  /** Each outpoint proved so far and the outpoint its token came from (null for the first egg): the line, step by step. */
+  public function parents(): array { return $this->parent; }
 
   /**
    * The walk from one outpoint: ['result' => proved|waiting|not proved, 'steps', 'reason' when not proved, 'waiting'

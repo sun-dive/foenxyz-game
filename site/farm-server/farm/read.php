@@ -3,12 +3,14 @@
 // One read of the farm, on the site: what the farm's key holds now, found as the wallet's scan finds it
 // (src/foenxyzBuilder.js: scanIncomingFoenxyz, its cache too: a transaction in a block below the last one read is not
 // read again), and each egg and bird walked back to the first egg by the wallet's walk (walk.php), each step proved
-// once and kept for good. What it proved is the farm the page draws. One read at a time; past its time a read stops,
-// keeps what it has done, and the next goes on from there. After a read that finished, only the answers it used are
-// kept. Pinned to the wallet by checks/farm-check/site-check.mjs.
+// once and kept for good, with the outpoint it came from and its script, so each token's life can be followed back
+// (life.php) for the page's replays. What it proved is the farm the page draws. One read at a time; past its time a read
+// stops, keeps what it has done, and the next goes on from there. After a read that finished, only the answers it used
+// are kept. Pinned to the wallet by checks/farm-check/site-check.mjs.
 declare(strict_types=1);
 require_once __DIR__ . '/chain.php';
 require_once __DIR__ . '/walk.php';
+require_once __DIR__ . '/life.php';
 
 const FARM_READ_SECONDS = 240;   // how long one read may ask the chain; the next read goes on from where it stopped
 
@@ -146,10 +148,16 @@ function farm_read(array $conf): bool
   if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) { if ($lock !== false) fclose($lock); return false; }
   try {
     $chain = new FarmChain($conf, microtime(true) + ($conf['readSeconds'] ?? FARM_READ_SECONDS));
-    $proved = farm_load($conf, 'proved.json') ?? [];
+    // each outpoint proved: [its steps back to the first egg, the outpoint its token came from, its script]; one kept as
+    // its steps alone, from before the line was kept, is walked again once, so its line can be followed
+    $proved = array_filter(farm_load($conf, 'proved.json') ?? [], 'is_array');
+    $keep = function (FxWalk $walk, array $steps) use (&$proved): void {
+      $from = $walk->parents();
+      foreach ($steps as [$o, $n, $s]) $proved[$o] = [$n, $from[$o] ?? null, $s];
+    };
     $last = farm_load($conf, 'farm.json');
-    $lastWalk = [];
-    foreach ($last['farm'] ?? [] as $t) $lastWalk[$t['outpoint']] = $t['walk'] ?? null;
+    $lastWalk = $lastLife = [];
+    foreach ($last['farm'] ?? [] as $t) { $lastWalk[$t['outpoint']] = $t['walk'] ?? null; $lastLife[$t['outpoint']] = $t['life'] ?? null; }
     $farm = null;
     $unfinished = false;
     try {
@@ -160,21 +168,22 @@ function farm_read(array $conf): bool
       foreach ($held['tokens'] as $t) {
         $outpoint = "{$t['txId']}:{$t['outputIndex']}";
         $entry = ['outpoint' => $outpoint, 'script' => $t['lockHex'], 'satoshis' => $t['satoshis']] + (isset($t['height']) ? ['height' => $t['height']] : []);
-        if ($unfinished) { $farm[] = $entry + ['walk' => $lastWalk[$outpoint] ?? null]; continue; }
-        $walk = new FxWalk($deps, FX_GENESIS, $proved);
+        $before = ['walk' => $lastWalk[$outpoint] ?? null, 'life' => $lastLife[$outpoint] ?? null];
+        if ($unfinished) { $farm[] = $entry + $before; continue; }
+        $walk = new FxWalk($deps, FX_GENESIS, array_map(fn(array $p) => $p[0], $proved));
         try {
           $r = $walk->walk($outpoint, $t['lockHex']);
         } catch (FarmOutOfTime) {
           $unfinished = true;
-          foreach ($walk->proven() as [$o, $n]) $proved[$o] = $n;
-          $farm[] = $entry + ['walk' => $lastWalk[$outpoint] ?? null];
+          $keep($walk, $walk->proven());
+          $farm[] = $entry + $before;
           continue;
         } catch (Throwable $e) {
           $r = ['result' => 'unread', 'reason' => $e->getMessage(), 'proved' => $walk->proven()];
         }
-        foreach ($r['proved'] as [$o, $n]) $proved[$o] = $n;
+        $keep($walk, $r['proved']);
         unset($r['proved']);
-        $farm[] = $entry + ['walk' => $r];
+        $farm[] = $entry + ['walk' => $r, 'life' => $r['result'] === 'proved' ? farm_life($proved, $outpoint) : null];
       }
     } catch (FarmOutOfTime) {
       $unfinished = true;

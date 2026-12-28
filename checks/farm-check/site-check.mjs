@@ -7,6 +7,7 @@
 //   reaches its block header's root (before a block, BananaBlocks answers 404 and WhatsOnChain 200 null);
 // - what the PHP finds the farm's key holds is what the wallet's scan finds, its cache too;
 // - the farm the site proves is the wallet's reading of it, egg by egg and bird by bird, and the page draws it;
+// - each egg's and bird's life, which the page replays, is what its line records, a line through a burst too;
 // - a visit is one request, answered at once; the first starts a read; once due, a read asks the chain only what can
 //   change, and walks no step proved before;
 // - with the chain down, the farm proved before stands;
@@ -27,6 +28,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { lasting, replaying } from './answers.mjs'
 import { WALLET, readThrough, WalletProvider, useTransport, FARM_ADDRESS, FARM_KEY } from './wallet-read.mjs'
+import { parseFoenxyzScript, foenxyzScript, FOENXYZ_PHASE } from '../../../GitHub/foenxyz-wallet/src/foenxyz.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SITE = resolve(HERE, '../../site')
@@ -190,13 +192,32 @@ try {
   ok(v1.lines === shownLines, `the first visit shows ${v1.lines}`)
   ok(first.length > 0 && first.every((x) => !x.startsWith('MISSING')), `the first read asked ${first.filter((x) => x.startsWith('MISSING')).length} things never recorded: ${first.find((x) => x.startsWith('MISSING'))}`)
 
-  // What the site gives: the wallet's reading of the farm, each egg and bird its script and its line, nothing more
+  // What the site gives: the wallet's reading of the farm, each egg and bird its script, its line and its life, nothing more
   const given = await site.answer()
   ok(JSON.stringify(sitesFarm(given.farm)) === JSON.stringify(wanted) && given.reading === false, `the site's farm: ${said(sitesFarm(given.farm))}`)
-  ok(given.farm.every((t) => JSON.stringify(Object.keys(t).sort()) === JSON.stringify(['outpoint', 'satoshis', 'script', 'walk', ...(t.height ? ['height'] : [])].sort())),
-    'the site gives something more than each egg and bird, its script and its line')
+  ok(given.farm.every((t) => JSON.stringify(Object.keys(t).sort()) === JSON.stringify(['life', 'outpoint', 'satoshis', 'script', 'walk', ...(t.height ? ['height'] : [])].sort())),
+    'the site gives something more than each egg and bird, its script, its line and its life')
   const bytes = JSON.stringify(given).length
   ok(bytes < given.farm.length * 3000, `the site's answer is ${bytes} bytes for ${given.farm.length} eggs and birds`)
+  // each life, for the page's replays, is what the token's own line records: the farm's eggs come from the first egg,
+  // which fell from the sky; a bird's hatch, then each stage it reached, at the times its states keep
+  const fields = (t) => parseFoenxyzScript(Buffer.from(t.script, 'hex'))
+  const farmEgg = given.farm.map(fields).find((f) => f.phase === FOENXYZ_PHASE.EGG)
+  const lifeFaults = given.farm.flatMap((t) => {
+    const f = fields(t), l = t.life, at = t.outpoint.slice(0, 10)
+    if (l == null) return [`${at} has no life`]
+    const faults = l.from === 'sky' ? [] : [`${at} is from ${l.from}`]
+    if (farmEgg && l.laid !== farmEgg.laid) faults.push(`${at}'s egg laid ${l.laid}, the first egg's ${farmEgg.laid}`)
+    if (f.phase === FOENXYZ_PHASE.EGG) return faults.concat('hatched' in l || 'stages' in l || 'egg' in l ? [`${at}, an egg, has a hatch`] : [])
+    if (l.hatched !== f.hatched) faults.push(`${at} hatched ${l.hatched}, its state ${f.hatched}`)
+    if (farmEgg && l.egg !== Buffer.from(farmEgg.traits).toString('hex')) faults.push(`${at} hatched from another egg`)
+    const st = l.stages ?? []
+    if (st.some(([s], i) => s <= (i === 0 ? 0 : st[i - 1][0]))) faults.push(`${at}'s stages do not go up`)
+    const lastStage = st.length ? st.at(-1)[0] : 0, lastAt = st.length ? st.at(-1)[1] : f.hatched
+    if (lastStage !== f.stage || lastAt !== f.advanced) faults.push(`${at} ends at stage ${lastStage} (${lastAt}), its state ${f.stage} (${f.advanced})`)
+    return faults
+  })
+  ok(lifeFaults.length === 0, `each egg's and bird's life is what its line records: ${lifeFaults.join('; ') || `${given.farm.length} of ${given.farm.length}`}`)
   const tag = (await fetch(site.endpoint)).headers.get('etag')
   ok(tag != null && (await fetch(site.endpoint, { headers: { 'If-None-Match': tag } })).status === 304, 'a browser holding the same answer is sent it again')
   ok(!site.store().includes(planted) && !existsSync(join(site.data, 'allowed.json')), 'after a read, an answer it did not use is still kept')
@@ -257,6 +278,55 @@ try {
   ok(JSON.stringify(sitesFarm((await short.answer()).farm)) === JSON.stringify(wanted), 'read in pieces, the site proved another farm')
 } finally {
   short.stop()
+}
+
+// A site that kept each step as its count alone, from before it kept each step's line: the next read walks those
+// again once, keeps each with the outpoint it came from and its script, and gives every egg and bird its life
+const old = await siteOn(answersFile)
+try {
+  old.set('now', t0)
+  await old.visit()
+  const before = JSON.parse(readFileSync(join(old.data, 'proved.json'), 'utf8'))
+  writeFileSync(join(old.data, 'proved.json'), JSON.stringify(Object.fromEntries(Object.entries(before).map(([o, p]) => [o, p[0]]))))
+  old.set('now', t0 + R + 60)
+  await old.visit()
+  const after = JSON.parse(readFileSync(join(old.data, 'proved.json'), 'utf8'))
+  const lives = (await old.answer()).farm.map((t) => t.life)
+  ok(Object.keys(after).length === Object.keys(before).length && Object.values(after).every((p) => Array.isArray(p) && p.length === 3) && lives.every((l) => l != null),
+    `kept as counts alone, the steps walked again: ${Object.values(after).filter(Array.isArray).length} of ${Object.keys(after).length} kept with their line, ${lives.filter((l) => l != null).length} of ${lives.length} lives`)
+} finally {
+  old.stop()
+}
+
+// A line through a burst, made here as the chain has none yet: a bird at stage 21 bursts into an egg, the egg is
+// copied, the copy hatched, sold and grown twice. The bird's life starts from the burst, with the bursting bird's
+// traits; an egg on that line has the burst alone; a step on the way not kept gives no life
+{
+  const fill = (n, b) => new Uint8Array(n).fill(b), hex = (b) => Buffer.from(b).toString('hex'), op = (c) => `${c.repeat(64)}:0`
+  const TP = fill(42, 0x17), TE = fill(42, 0x29), holder = fill(33, 2)
+  const laid = t0 - 9 * 86400, hatched = t0 - 5 * 86400, a1 = hatched + 22 * 3600, a2 = a1 + 23 * 3600
+  const common = { born: fill(32, 3), generation: 1, owner: holder }
+  const egg = (h = holder) => ({ ...common, holder: h, phase: FOENXYZ_PHASE.EGG, fee: 0, laid, reward: 0, stage: 0, traits: TE })
+  const bird = (stage, advanced, { traits = TE, h = holder, at = hatched } = {}) =>
+    ({ ...common, holder: h, phase: FOENXYZ_PHASE.PHOENIX, price: 0, hatched: at, advanced, stage, traits })
+  const line = [
+    [op('a'), null, bird(21, laid - 3600, { traits: TP, at: laid - 500 * 3600 })],
+    [op('b'), op('a'), egg()],
+    [op('c'), op('b'), egg(fill(33, 4))],
+    [op('d'), op('c'), bird(0, hatched)],
+    [op('e'), op('d'), bird(0, hatched, { h: fill(33, 5) })],
+    [op('f'), op('e'), bird(1, a1)],
+    [op('9'), op('f'), bird(2, a2)],
+  ]
+  const proved = Object.fromEntries(line.map(([o, from, s], n) => [o, [n, from, hex(foenxyzScript(s))]]))
+  const lifeOf = (o, p = proved) => php('echo json_encode(farm_life($in[0], $in[1]));', [p, o])
+  const same = (a, b) => a != null && b != null && JSON.stringify(a, Object.keys(a).sort()) === JSON.stringify(b, Object.keys(b).sort())
+  const fromBurst = { from: 'burst', laid, burst: hex(TP) }
+  const bird2 = lifeOf(op('9'))
+  ok(same(bird2, { ...fromBurst, egg: hex(TE), hatched, stages: [[1, a1], [2, a2]] }), `a bird on a line through a burst: ${JSON.stringify(bird2)}`)
+  ok(same(lifeOf(op('c')), fromBurst) && same(lifeOf(op('b')), fromBurst), `an egg a burst laid, and its copy: ${JSON.stringify(lifeOf(op('c')))}`)
+  const { [op('c')]: _, ...gap } = proved
+  ok(lifeOf(op('9'), gap) === null, 'with a step on its line not kept, a bird still has a life')
 }
 
 // Two reads started at once: one reads, the other leaves it to that one
