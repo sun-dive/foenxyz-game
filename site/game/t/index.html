@@ -1,0 +1,116 @@
+<!doctype html>
+<!-- © 2026 sun-dive. Business Source License 1.1 - see LICENSE. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>foen.xyz browser test</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  body { font: 16px system-ui, sans-serif; margin: 16px; background: #111; color: #eee; max-width: 640px; }
+  .ok { color: #7ee787; } .bad { color: #ff7b72; } .wait { color: #aaa; }
+  li { margin: 8px 0; } small { color: #999; } a { color: #79c0ff; }
+  button { font-size: 18px; padding: 10px 18px; margin: 10px 0; }
+  canvas, video { width: 100%; max-width: 270px; border: 1px solid #333; display: block; margin: 8px 0; background: #000; }
+  iframe { width: 100%; height: 190px; border: 1px solid #333; }
+</style>
+<h2>foen.xyz browser test</h2>
+<p><small id="ua"></small></p>
+<ol id="results"></ol>
+<button id="rec">Record 3 seconds</button>
+<canvas id="c" width="360" height="640"></canvas>
+<video id="v" controls playsinline></video>
+<p><button id="share" hidden>Share the clip</button></p>
+<p><small>The wallet, inside this page:</small></p>
+<iframe id="w" src="https://wallet.foen.xyz/t/"></iframe>
+<script>
+// Phase 0.5, the game's side: its own storage; the wallet inside it answering from its own address, both ways; the
+// canvas recording itself with sound; the clip offered to the phone's share sheet.
+const WALLET = 'https://wallet.foen.xyz'
+document.getElementById('ua').textContent = navigator.userAgent
+const results = document.getElementById('results')
+const rows = {}
+const show = (key, label, state, detail = '') => {
+  const li = rows[key] ?? (rows[key] = results.appendChild(document.createElement('li')))
+  li.innerHTML = `<span class="${state}">${state === 'ok' ? '✓' : state === 'bad' ? '✗' : '…'}</span> ${label}${detail ? ` <small>(${detail})</small>` : ''}`
+}
+
+// 1. this page's own storage
+try {
+  localStorage.setItem('foenxyz-game-test', String(Date.now()))
+  show('own', 'this page keeps its own storage', localStorage.getItem('foenxyz-game-test') ? 'ok' : 'bad')
+} catch (e) { show('own', 'this page keeps its own storage', 'bad', e.message) }
+
+// 2-5. the wallet inside this page
+show('from', 'the wallet says hello first, from its own address', 'wait')
+show('answer', 'the wallet answers this page, from its own address', 'wait')
+show('apart', 'the wallet\'s storage and this page\'s are apart', 'wait')
+show('same', 'the wallet here has the storage it has on its own', 'wait')
+const nonce = crypto.getRandomValues(new Uint32Array(1))[0]
+const sameStorage = (record) => {
+  const both = record?.seenBy?.includes('on its own') && record.seenBy.includes('inside foen.xyz')
+  show('same', 'the wallet here has the storage it has on its own', both ? 'ok' : 'wait',
+    both ? `value ${record.value}, seen from both` : 'open <a href="https://wallet.foen.xyz/t/">wallet.foen.xyz/t/</a> on its own, then come back')
+}
+window.addEventListener('message', (e) => {
+  if (e.origin !== WALLET) return
+  if (e.data?.hello) { show('from', 'the wallet says hello first, from its own address', 'ok'); sameStorage(e.data.record) }
+  if (e.data?.answer === 'hello' && e.data.nonce === nonce) {
+    show('answer', 'the wallet answers this page, from its own address', 'ok', e.data.idb === true ? 'its IndexedDB works' : `its IndexedDB: ${e.data.idb}`)
+    show('apart', 'the wallet\'s storage and this page\'s are apart', e.data.sawGame === false ? 'ok' : 'bad')
+    sameStorage(e.data.record)
+  }
+})
+document.getElementById('w').addEventListener('load', (e) => e.target.contentWindow.postMessage({ ask: 'hello', nonce }, WALLET))
+setTimeout(() => { for (const k of ['from', 'answer']) if (rows[k].querySelector('.wait')) show(k, rows[k].textContent.slice(2).replace(/ \(.*$/, ''), 'bad', 'no word in 8 s') }, 8000)
+
+// 6-7. the canvas records itself with sound, and the clip goes to the share sheet
+show('rec', 'the canvas records itself with sound', 'wait', 'press Record')
+const c = document.getElementById('c'), g = c.getContext('2d')
+let t0 = performance.now(), drawing = true
+const draw = () => {
+  const t = (performance.now() - t0) / 1000
+  g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height)
+  for (let i = 0; i < 24; i++) {
+    const a = t * 2 + i, r = 40 + 30 * Math.sin(t * 3 + i)
+    g.fillStyle = `hsl(${(i * 15 + t * 90) % 60 + 10}, 100%, ${50 + 10 * Math.sin(a)}%)`
+    g.beginPath(); g.arc(180 + 90 * Math.sin(a), 420 - (t * 120 + i * 30) % 380, r * 0.4, 0, 7); g.fill()
+  }
+  if (drawing) requestAnimationFrame(draw)
+}
+draw()
+const TYPES = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+let clip = null
+document.getElementById('rec').addEventListener('click', async () => {
+  try {
+    const type = TYPES.find(x => window.MediaRecorder?.isTypeSupported?.(x))
+    if (!type) throw new Error('no video type this browser records')
+    const ac = new (window.AudioContext || window.webkitAudioContext)()
+    await ac.resume()
+    const osc = ac.createOscillator(), gain = ac.createGain(), dest = ac.createMediaStreamDestination()
+    osc.frequency.setValueAtTime(220, ac.currentTime); osc.frequency.exponentialRampToValueAtTime(880, ac.currentTime + 3)
+    gain.gain.value = 0.2
+    osc.connect(gain); gain.connect(dest); gain.connect(ac.destination); osc.start()
+    const stream = new MediaStream([...c.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()])
+    const rec = new MediaRecorder(stream, { mimeType: type })
+    const parts = []
+    rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data) }
+    show('rec', 'the canvas records itself with sound', 'wait', 'recording…')
+    rec.start()
+    await new Promise(r => setTimeout(r, 3000))
+    await new Promise(r => { rec.onstop = r; rec.stop() })
+    osc.stop(); ac.close()
+    clip = new Blob(parts, { type: type.split(';')[0] })
+    const tracks = `${stream.getVideoTracks().length} picture, ${stream.getAudioTracks().length} sound`
+    show('rec', 'the canvas records itself with sound', clip.size > 0 && stream.getAudioTracks().length === 1 ? 'ok' : 'bad',
+      `${type}, ${clip.size.toLocaleString()} bytes, ${tracks}; play it to hear the rising tone`)
+    const v = document.getElementById('v')
+    v.src = URL.createObjectURL(clip)
+    const ext = clip.type.includes('mp4') ? 'mp4' : 'webm'
+    const file = new File([clip], `foenxyz-test.${ext}`, { type: clip.type })
+    const can = !!(navigator.canShare && navigator.canShare({ files: [file] }))
+    show('share', 'the clip can go to the share sheet', can ? 'ok' : 'bad', can ? 'press Share the clip' : 'this browser cannot share it as a file')
+    const b = document.getElementById('share')
+    b.hidden = !can
+    b.onclick = () => navigator.share({ files: [file], title: 'foen.xyz test clip' }).catch(err => show('share', 'the clip can go to the share sheet', 'bad', err.message))
+  } catch (e) { show('rec', 'the canvas records itself with sound', 'bad', e.message) }
+})
+</script>

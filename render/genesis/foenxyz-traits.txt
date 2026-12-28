@@ -1,0 +1,50 @@
+foenxyz: the 42 traits
+
+A token's traits are 42 bytes, in the order below. Each runs from 0 to 126: 63 is the genesis bird's, 0 is 63 steps
+down and 126 is 63 steps up, each step 1/63 of the way to an end. At each hatch the block's dice move every trait a
+step down, none or a step up (foenxyz-rules.txt). The first 40 are looks, drawn by foenxyz-draw.html; the last two
+are not drawn.
+
+Each line: the byte, the trait, then what it is at 0 / at 63, the genesis / at 126.
+
+SHAPE
+ 0  neck              short / middle / long
+ 1  chest             small / middle / big
+ 2  body              slender / middle / plump
+ 3  head              small / middle / big
+ 4  crest height      none / middle / twice as tall
+ 5  tail length       almost none / middle / long
+ 6  wings             very short, a kiwi's: it cannot fly / middle / very long, an eagle's: it glides on the wind
+ 7  legs              almost on the ground / middle / tall, like a stalk
+ 8  beak length       short / middle / long, twice as long
+ 9  eye size          small / middle / big, twice as large
+10  feet              chicken feet / middle / eagle talons, twice as large
+11  beak shape        broad and flat / straight / hooked, like an eagle's
+12  beak size         fine / middle / heavy
+13  crest feathers    3 / 7 / 11
+14  tail feathers     1 / 7 / 63
+
+COLOUR, three bytes for each of six parts
+    depth             dark, the shadow phoenix / pale / rich
+    hue               gold / blue-violet / orange-gold: down through azure, teal and green; up through purple, pink
+                      and red
+    pattern           two-tone bands / even / rainbow across the feathers
+15-17  crest: depth, hue, pattern
+18-20  head: depth, hue, pattern
+21-23  neck: depth, hue, pattern
+24-26  body: depth, hue, pattern
+27-29  wing feathers: depth, hue, pattern
+30-32  tail feathers: depth, hue, pattern
+
+SHINE, EYES, BEAK AND LEGS
+33  shine                     pearly iridescent / matte / metallic
+34  eye brightness            coal black / dark / diamond white, glowing
+35  eye hue                   gold / blue-violet / orange-gold
+36  beak and talons: depth    dark / grey / rich
+37  beak and talons: hue      gold / blue-violet / orange-gold
+38  legs and feet: depth      dark / grey / rich
+39  legs and feet: hue        gold / blue-violet / orange-gold
+
+NOT DRAWN
+40  strength
+41  personality

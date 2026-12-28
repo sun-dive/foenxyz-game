@@ -1,0 +1,49 @@
+foenxyz: the rules of the game, as its script enforces them
+
+Every foenxyz egg and phoenix is one output on Bitcoin SV, locked by one covenant: the script written in
+foenxyz-covenant.bas, beside this file. The script carries the token's fields and allows only the moves below. The
+network refuses any other spend.
+
+THE TOKEN
+- An egg or a phoenix.
+- Its holder: the key it belongs to.
+- Its owner: whoever laid its family. Each replication of an egg pays them its fee.
+- Its 42 traits, each a number from 0 to 126. The genesis family's are all 63.
+- Its generation: 1 for the genesis family, one more at each burst.
+- A phoenix's stage, from 0 when it hatches to 21, fully grown.
+- An egg's fee to its owner and reward to its holder, at least 1 satoshi each, paid on every replication.
+- A phoenix's price, in satoshis: 0, not for sale.
+- An egg's bond: it holds its generation in satoshis.
+- Its times: when an egg's family was laid; when a phoenix hatched, and when it last grew.
+
+ANYONE MAY
+1. Replicate an egg, paying its owner's fee and its holder's reward. The egg stays with its holder. A new egg goes to
+   the replicator's key: born in this replication, the same in every other way, holding the same bond.
+2. Buy a phoenix that is for sale, paying its price to its holder. It goes to the buyer, no longer for sale.
+
+ITS HOLDER, BY SIGNING, MAY
+3. Give it to any key, free. An egg keeps its fee; a phoenix is no longer for sale.
+4. Burn an egg, sending its bond anywhere. A phoenix cannot be burned.
+5. Price a phoenix in satoshis; 0 takes it off sale.
+6. Hatch an egg, with the header of its block: the block holding the transaction the egg was born in. The script
+   reads the header; wallets check it is that block, and its work, by walking back to the genesis egg. A phoenix
+   hatched with any other header fails that check, and so does every egg it lays. The block's
+   time must not be before the egg's family was laid, and the hatch's lock time must reach the block's time less 34
+   minutes. The egg becomes a phoenix at stage 0, not for sale, its traits moved by the block's dice.
+7. Grow a phoenix one stage, at least 21 hours after it hatched or last grew, up to stage 21.
+8. Burst a phoenix at stage 21, not before its last growth. It becomes the next generation's egg: its holder keeps it
+   and becomes its owner, setting its fee and reward; its family is laid at that moment; it holds its new generation
+   in satoshis.
+
+THE DICE
+The dice are the SHA-256 of the block's hash. Their first 21 bytes give 42 halves, each from 0 to 15, one for each
+trait: the high halves of the first 20 bytes, then their low halves, then the 21st byte's high and low halves. A half
+of 0 to 4 moves its trait a step down, 5 to 10 leaves it, 11 to 15 moves it a step up: 5 chances in 16 each way. A
+trait never goes below 0 or above 126.
+
+THE TIMES
+The hatch, the growth and the burst each carry a lock time, and the network refuses one whose lock time has not yet
+passed. The script reads that lock time and keeps it as the phoenix's hatch, its last growth or its family's laying.
+
+How the traits look is the drawing's: foenxyz-draw.html, beside this file, draws any egg or phoenix from its script.
+genesis-egg.webp is its drawing of the genesis egg.

@@ -1,0 +1,847 @@
+<!doctype html>
+<!-- © 2026 sun-dive. Business Source License 1.1 - see LICENSE. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>foenxyz on your table: a test</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:#040810;overflow:hidden;font:14px/1.35 system-ui,sans-serif;color:#eef}
+canvas{display:block;position:fixed;inset:0;touch-action:none}
+#cam{position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
+#ui{position:fixed;inset:0;pointer-events:none;touch-action:none}
+#top{position:absolute;left:0;right:0;top:0;padding:calc(8px + env(safe-area-inset-top)) 10px 10px;
+  background:linear-gradient(#000b,#0000)}
+#top button,#top label,#leave,#start{pointer-events:auto}
+#status{font-weight:600;margin-bottom:4px}
+#checks{font-size:12px;margin:4px 0 0;padding:0;list-style:none;max-height:34vh;overflow:hidden}
+.sliders{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;align-items:center}
+.sliders input{width:104px;vertical-align:middle}
+.bar{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:10px 0}
+button{font:600 15px system-ui,sans-serif;padding:10px 12px;border-radius:10px;border:0;background:#1d2440e6;color:#fff}
+button.small{font-size:12px;padding:5px 8px}
+button.rec{background:#b3261e}
+button:disabled{opacity:.4}
+#leave{position:absolute;left:16px;right:16px;top:38%;padding:14px;border-radius:12px;background:#000d;text-align:center}
+#leave p{margin:0 0 10px}
+#start{position:fixed;inset:0;display:grid;place-items:center;background:#040810;text-align:center}
+#start p{max-width:22em;margin:12px auto;color:#cfd6ee}
+</style>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<div id="ui">
+  <div id="top">
+    <div id="status">foenxyz on your table: a test</div>
+    <div class="bar">
+      <button id="rec" class="rec" disabled>⏺ Record</button><button id="mute" hidden>🔇 Mute camera</button>
+      <button id="share" hidden>📤 Share clip</button><button id="ar" hidden>🌐 True AR</button>
+    </div>
+    <div class="bar">
+      <button id="hatch" disabled>🥚 Hatch</button><button id="grow" disabled>⬆ Grow</button><button id="burst" disabled>🔥 Burst</button>
+    </div>
+    <div class="bar">
+      <button id="left" disabled>↺ Left</button><button id="right" disabled>↻ Right</button><button id="peck" disabled>🌾 Peck</button>
+      <button id="flap" disabled>🪽 Flap</button><button id="chirp" disabled>🎵 Chirp</button>
+    </div>
+    <div class="sliders">
+      <label>size <input id="size" type="range" min="0.1" max="2.5" step="0.01" value="0.7"></label>
+      <label>tilt <input id="tilt" type="range" min="8" max="85" step="1" value="38"></label>
+      <button id="fold" class="small">list ▴</button>
+    </div>
+    <ul id="checks"></ul>
+  </div>
+  <div id="leave" hidden>
+    <p><b>Leave this page?</b> <span id="why"></span> Press Back again to leave.</p>
+    <button id="stay">Stay</button>
+  </div>
+  <div id="start">
+    <div>
+      <button id="go">📷 Start the camera</button>
+      <p>Point the phone at a table. Set the egg down with a tap, then size and tilt it to sit on the table. Tap the
+        table to make the bird walk there; pinch to zoom.</p>
+      <button id="last" hidden></button>
+    </div>
+  </div>
+</div>
+<script src="three.js"></script>
+<script src="shapes.js"></script>
+<script src="lowpoly.js"></script>
+<script src="looks.js"></script>
+<script>
+'use strict'
+const { TRAITS, fieldsOf, looksOf } = FOEN.genesis
+const lowpoly = FOEN.lowpoly
+const $ = (id) => document.getElementById(id)
+const say = (t) => { $('status').textContent = t }
+const check = (label, ok, note = '') => {
+  const li = document.createElement('li')
+  li.textContent = `${ok === true ? '✓' : ok === false ? '✗' : '·'} ${label}${note ? ': ' + note : ''}`
+  // taps pass through the list to the table, so it shows its newest lines instead of scrolling
+  const c = $('checks'); c.append(li); c.scrollTop = c.scrollHeight
+  return li
+}
+$('fold').onclick = () => { const c = $('checks'); c.hidden = !c.hidden; $('fold').textContent = c.hidden ? 'list ▾' : 'list ▴' }
+
+// the genesis bird, or a token's own: #script=<its locking script, hex>
+const fromHex = (h) => Uint8Array.from((h.match(/../g) ?? []).map((b) => parseInt(b, 16)))
+const token = (() => { try { return fieldsOf(fromHex(new URLSearchParams(location.hash.slice(1)).get('script') ?? '')) } catch { return null } })()
+const traits = { ...TRAITS, ...looksOf(token?.traits ?? new Uint8Array(42).fill(63)) }
+
+// ---- the drawing: the camera's picture behind, a table floor that takes the shadows, the bird or egg on it ----
+let renderer
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true })
+  check('3D drawing (WebGL)', true)
+} catch (e) {
+  check('3D drawing (WebGL)', false, e.message)
+  throw e
+}
+const VIEW_RATIO = Math.min(devicePixelRatio, 2)
+renderer.setPixelRatio(VIEW_RATIO)
+renderer.setSize(innerWidth, innerHeight)
+renderer.toneMapping = THREE.ACESFilmicToneMapping
+renderer.toneMappingExposure = 1.1
+renderer.shadowMap.enabled = true
+renderer.shadowMap.type = THREE.PCFSoftShadowMap
+document.body.prepend(renderer.domElement)
+
+const env = (() => {
+  const pm = new THREE.PMREMGenerator(renderer), s = new THREE.Scene()
+  s.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.MeshBasicMaterial({ color: '#7d828c', side: THREE.BackSide })))
+  const lamp = (c, p, pos, r) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(p) }))
+    m.position.set(...pos); s.add(m)
+  }
+  lamp('#fff6e8', 6, [-4, 6, 4], 1.2); lamp('#dfe8ff', 3, [5, 4, -3], 1.6)
+  const t = pm.fromScene(s, 0.04).texture
+  pm.dispose()
+  return t
+})()
+
+const scene = new THREE.Scene()
+scene.background = new THREE.Color('#3a4150')
+scene.add(new THREE.HemisphereLight('#fffaf0', '#6b5a48', 1.4))
+const sun = new THREE.DirectionalLight('#fff4e0', 2.2)
+sun.position.set(-1.5, 4, 2); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024)
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 0.1, far: 14 })
+scene.add(sun, sun.target)
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.ShadowMaterial({ opacity: 0.3 }))
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor)
+const world = new THREE.Group(); world.scale.setScalar(0.7); scene.add(world)
+const walker = new THREE.Group(); world.add(walker)
+
+const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.01, 100)
+const view = { tilt: 38, dist: 4.2, zoom: 1 }
+function aim () {
+  const t = view.tilt * Math.PI / 180
+  camera.position.set(0, Math.sin(t) * view.dist, Math.cos(t) * view.dist)
+  camera.lookAt(0, 0.35, 0)
+}
+aim()
+$('size').oninput = () => { world.scale.setScalar(arSize()) }
+$('tilt').oninput = (e) => { view.tilt = Number(e.target.value); aim() }
+
+const cam = $('cam')
+let videoTex = null
+// the camera's picture fills the screen, cut to fit, and enlarged about the middle by the zoom
+function cover () {
+  if (videoTex == null) return
+  const A = innerWidth / innerHeight, V = (cam.videoWidth / cam.videoHeight) || A, z = view.zoom
+  const [w, h] = A > V ? [1, V / A] : [A / V, 1]
+  videoTex.repeat.set(w / z, h / z); videoTex.offset.set((1 - w / z) / 2, (1 - h / z) / 2)
+}
+// a pinch zooms the view: the picture and the bird enlarge together about the middle, as a camera's zoom does, so
+// the clip records it
+function zoomTo (z) {
+  view.zoom = Math.min(4, Math.max(1, z))
+  camera.zoom = view.zoom; camera.updateProjectionMatrix(); cover()
+  say(`Zoom ${view.zoom.toFixed(1)}×`)
+}
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); cover() })
+
+// ---- the egg and the bird ----
+const flat = () => 0
+const [FX, FZ] = lowpoly.FEET
+const castShadows = (o) => o.traverse((m) => { if (m.isMesh) m.castShadow = true })
+const dispose = (o) => o.traverse((m) => { m.geometry?.dispose(); for (const mt of [].concat(m.material ?? [])) mt.dispose?.() })
+function birdAt (s) {
+  const { shape, size } = lowpoly.grown(traits.shape, s / 21)
+  const g = lowpoly.drawPhoenix(THREE, { ...traits, shape }, flat, env)
+  g.scale.setScalar(size); g.position.set(-FX * size, 0, -FZ * size)
+  const holder = new THREE.Group(); holder.add(g); castShadows(holder)
+  holder.userData = { g, size }
+  return holder
+}
+// which way the bird faces: its head points along its +x, at every stage
+const FACING = Math.PI / 2
+
+let stage = -1, body = null, egg = null
+const fx = { t: -1 }
+function clear () {
+  if (body) { walker.remove(body); dispose(body); body = null }
+  if (egg) { walker.remove(egg); dispose(egg); egg = null }
+}
+// one glow light for every egg, always in the scene: each egg's own light is taken out and lent to it, so the number of
+// lights never changes, since a change makes every shader compile again (the hatch hid the egg's light, and froze a
+// phone for half a second)
+const glowLight = new THREE.PointLight('#ffffff', 0, 4, 2); walker.add(glowLight)
+const lightOf = (o) => o.children.find((c) => c.isPointLight)
+function layEgg () {
+  clear()
+  egg = lowpoly.drawEgg(THREE, traits, [0, 0, 0], { family: true }); castShadows(egg); walker.add(egg)
+  const own = lightOf(egg)
+  if (own) { glowLight.copy(own, false); egg.remove(own) }
+  stage = -1; buttons()
+  setTimeout(prepare, 1200)
+}
+function standBird (s, from = 1, fresh = birdAt(s)) {
+  clear()
+  body = fresh; walker.add(body); stage = s
+  body.userData.grow = { from, t: 0 }
+  buttons()
+}
+function buttons () {
+  const busy = fx.t >= 0, bird = stage >= 0
+  $('hatch').disabled = busy || bird
+  $('grow').disabled = busy || !bird || stage >= 21
+  $('burst').disabled = busy || !bird
+  $('chirp').disabled = !bird
+  for (const b of ['left', 'right', 'peck', 'flap']) $(b).disabled = busy || !bird
+  $('grow').textContent = bird ? `⬆ Grow (${stage === 0 ? 'just hatched' : `${stage} of 21`})` : '⬆ Grow'
+}
+
+// ---- sound: chirps, made here, heard and recorded ----
+let actx = null, recDest = null, micGain = null, micOn = true
+function chirp () {
+  if (actx == null || body == null) return
+  const t0 = actx.currentTime + 0.02
+  for (const [at, f0, f1] of [[0, 2600, 4300], [0.12, 2900, 4700], [0.26, 3200, 3700]]) {
+    const o = actx.createOscillator(), g = actx.createGain()
+    o.type = 'sine'
+    o.frequency.setValueAtTime(f0, t0 + at); o.frequency.exponentialRampToValueAtTime(f1, t0 + at + 0.07)
+    g.gain.setValueAtTime(0.0001, t0 + at); g.gain.exponentialRampToValueAtTime(0.3, t0 + at + 0.012)
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 0.09)
+    o.connect(g); g.connect(actx.destination); g.connect(recDest)
+    o.start(t0 + at); o.stop(t0 + at + 0.1)
+  }
+  body.userData.chirp = 0
+}
+function whoosh (len, from, to, level, at = 0) {
+  if (actx == null) return
+  const t0 = actx.currentTime + at, n = Math.floor(actx.sampleRate * len), buf = actx.createBuffer(1, n, actx.sampleRate)
+  const d = buf.getChannelData(0)
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n)
+  const src = actx.createBufferSource(), bp = actx.createBiquadFilter(), g = actx.createGain()
+  src.buffer = buf; bp.type = 'bandpass'; bp.frequency.setValueAtTime(from, t0); bp.frequency.exponentialRampToValueAtTime(to, t0 + len)
+  g.gain.setValueAtTime(level, t0)
+  src.connect(bp); bp.connect(g); g.connect(actx.destination); g.connect(recDest); src.start(t0)
+}
+
+// ---- light, sparks and flying shell: the hatch, a growth step and the burst ----
+const glowTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64)
+  gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.3, '#ffffffaa'); gr.addColorStop(1, '#ffffff00')
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128)
+  return new THREE.CanvasTexture(c)
+})()
+// a flash is light: drawn over the table and all else, so nothing cuts its glow
+function flash (color, at) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
+    transparent: true, toneMapped: false }))
+  s.position.copy(at); s.renderOrder = 2; walker.add(s)
+  return s
+}
+function sparks (n, colors, at, speed, rise, life) {
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), v = []
+  const c = new THREE.Color()
+  for (let i = 0; i < n; i++) {
+    pos.set([at.x, at.y, at.z], 3 * i)
+    c.set(colors[i % colors.length]); col.set([c.r, c.g, c.b], 3 * i)
+    const a = Math.random() * Math.PI * 2, r = speed * (0.3 + Math.random())
+    v.push(new THREE.Vector3(Math.cos(a) * r, rise * (0.4 + Math.random()), Math.sin(a) * r))
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  const p = new THREE.Points(geo, new THREE.PointsMaterial({ size: SPARK * world.scale.x, vertexColors: true, blending: THREE.AdditiveBlending,
+    depthWrite: false, transparent: true, toneMapped: false }))
+  walker.add(p)
+  return { p, v, life, at: at.clone() }
+}
+// a spark is a square of a set size on screen, whatever the bird's size, so its size is kept to the bird's
+const SPARK = 0.06 / 0.7
+function moveSparks (s, t) {
+  s.p.material.size = SPARK * world.scale.x
+  const a = s.p.geometry.attributes.position
+  for (let i = 0; i < s.v.length; i++) a.setXYZ(i, s.at.x + s.v[i].x * t, s.at.y + s.v[i].y * t - 0.25 * t * t, s.at.z + s.v[i].z * t)
+  a.needsUpdate = true
+  s.p.material.opacity = Math.max(0, 1 - t / s.life)
+}
+function drop (o) { if (o) { walker.remove(o); dispose(o) } }
+const ease = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u))
+
+// the hatch: the egg glows and shakes, light breaks through its cracks, its facets burst outward and drift up like
+// embers, and the chick stands in the light
+const HATCH = 2.6
+// the shell's facets, apart, to fly: the egg's own shape, glowing
+function shellFlyer (shell) {
+  let geo = shell.geometry.clone()
+  if (geo.index) geo = geo.toNonIndexed()
+  const mat = new THREE.MeshStandardMaterial({ color: traits.shell, roughness: 0.5, flatShading: true, emissive: traits.glow,
+    emissiveIntensity: 2.4, transparent: true, side: THREE.DoubleSide })
+  const flyer = new THREE.Mesh(geo, mat)
+  flyer.position.copy(shell.position); flyer.quaternion.copy(shell.quaternion); flyer.scale.copy(shell.scale)
+  return flyer
+}
+// shaders ready ahead: the first time a kind of material is drawn, its shader is compiled, which froze a phone for half
+// a second at the hatch, and a bird let go took its shaders with it, so every grow compiled them again. One of each
+// thing a life draws is made as the page opens, behind its start screen, so no clip can catch the pause, and kept out
+// of the scene, so each shader is compiled once and stays; and the next chick is built while the egg waits
+let ready = null, standIns = null
+function prepare () {
+  if (stage >= 0) return
+  ready ??= birdAt(0)
+  if (standIns) return
+  const egg2 = lowpoly.drawEgg(THREE, traits, [0, 0, 0], { family: true }); castShadows(egg2); egg2.remove(lightOf(egg2))
+  standIns = [birdAt(0), birdAt(21), egg2, shellFlyer(egg2.children[0]), sparks(4, ['#ffffff'], new THREE.Vector3(0, 0.3, 0), 0, 0, 1).p,
+    flash('#ffffff', new THREE.Vector3(0, 0.3, 0))]
+  for (const o of standIns) { o.visible = false; walker.add(o) }
+  Promise.resolve(renderer.compileAsync ? renderer.compileAsync(scene, camera) : renderer.compile(scene, camera)).catch(() => {})
+    .finally(() => { warm = true })
+}
+// then they are drawn once, too small to see and behind the start screen, so the graphics chip also sets up how each is
+// drawn: blended, two-sided, over all
+let warm = false
+function warmUp (before) {
+  if (!warm) return
+  if (before) { for (const o of standIns) { o.visible = true; o.scale.setScalar(1e-4) } return }
+  for (const o of standIns) walker.remove(o)
+  warm = false
+}
+function hatch () {
+  if (stage >= 0 || egg == null || fx.t >= 0) return
+  prepare()
+  const shell = egg.children[0], flyer = shellFlyer(shell)
+  const fp = flyer.geometry.attributes.position, rest = Float32Array.from(fp.array), facets = []
+  for (let f = 0; f < fp.count; f += 3) {
+    const c = new THREE.Vector3()
+    for (let k = 0; k < 3; k++) c.add(new THREE.Vector3().fromArray(rest, 3 * (f + k)))
+    c.multiplyScalar(1 / 3)
+    const out = new THREE.Vector3(c.x, c.y - 0.3, c.z).normalize(); out.y = Math.max(out.y, -0.2)
+    facets.push({ f, c, out, v: 0.5 + Math.random() * 1.1, up: 0.5 + Math.random() * 1.2, spin: (Math.random() - 0.5) * 10,
+      axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), life: 1.1 + Math.random() })
+  }
+  flyer.visible = false
+  egg.add(flyer)
+  const core = egg.children[1]?.material
+  fx.kind = 'hatch'; fx.t = 0; fx.flyer = flyer; fx.rest = rest; fx.facets = facets; fx.core = core; fx.coreWas = core?.color?.clone()
+  whoosh(HATCH, 300, 2400, 0.05)
+  buttons(); say('Hatching…')
+}
+function grow () {
+  if (stage < 0 || stage >= 21 || fx.t >= 0) return
+  const was = body.userData.size
+  standBird(stage + 1, was / lowpoly.grown(traits.shape, (stage + 1) / 21).size)
+  fx.kind = 'grow'; fx.t = 0; fx.sp = sparks(40, ['#ffd27a', '#ffb347', '#fff3d6'], new THREE.Vector3(0, 0.3, 0), 0.4, 0.9, 1.4)
+  whoosh(0.6, 1800, 900, 0.04)
+  buttons(); say(`Stage ${stage} of 21.`)
+}
+function burst () {
+  if (stage < 0 || fx.t >= 0) return
+  fx.kind = 'burst'; fx.t = 0; fx.sp = sparks(220, ['#ff5a1f', '#ff9a40', '#ffd27a', '#ffffff'], new THREE.Vector3(0, 0.4, 0), 0.6, 2.2, 2.6)
+  fx.glows = []
+  body.traverse((o) => { if (o.material?.emissive) fx.glows.push(o.material) })
+  whoosh(2.2, 200, 1400, 0.09)
+  buttons(); say('It bursts into flame…')
+}
+
+// the bird's moves: a flap, a peck, a hop and turn
+const FLAP = 1.4, PECK = 0.9
+let flapT = -1, peckT = -1, turn = null
+const walk = { to: null, phase: 0 }
+function frameFx (dt) {
+  if (fx.t < 0) return
+  fx.t += dt
+  const t = fx.t
+  if (fx.kind === 'hatch') {
+    if (t < HATCH) {
+      const k = ease(t / HATCH)
+      egg.rotation.z = Math.sin(t * 38) * 0.09 * k; egg.rotation.x = Math.cos(t * 31) * 0.06 * k
+      if (fx.core && t > HATCH * 0.55) fx.core.color.copy(fx.coreWas).lerp(new THREE.Color('#ffffff'), ease((t - HATCH * 0.55) / (HATCH * 0.45)))
+      return
+    }
+    if (fx.flash == null) {
+      for (const c of egg.children) c.visible = c === fx.flyer
+      glowLight.intensity = 0
+      egg.rotation.set(0, 0, 0)
+      fx.flash = flash('#fff3d6', new THREE.Vector3(0, 0.3, 0))
+      fx.sp = sparks(140, [traits.glow, '#ffd27a', '#fff3d6'], new THREE.Vector3(0, 0.3, 0), 0.7, 1.4, 2.2)
+      const shellEgg = egg; egg = null
+      standBird(0, 0.5, ready ?? birdAt(0)); ready = null; egg = shellEgg
+      chirp()
+    }
+    const h = t - HATCH
+    const fp = fx.flyer.geometry.attributes.position, q = new THREE.Quaternion(), v = new THREE.Vector3()
+    for (const F of fx.facets) {
+      const s = Math.max(0, 1 - h / F.life)
+      q.setFromAxisAngle(F.axis, F.spin * h)
+      for (let j = 0; j < 3; j++) {
+        v.fromArray(fx.rest, 3 * (F.f + j)).sub(F.c).multiplyScalar(s).applyQuaternion(q).add(F.c)
+          .addScaledVector(F.out, F.v * h).add(new THREE.Vector3(0, F.up * h * h * 0.5, 0))
+        fp.setXYZ(F.f + j, v.x, v.y, v.z)
+      }
+    }
+    fp.needsUpdate = true
+    fx.flyer.material.opacity = Math.max(0, 1 - h / 2.1)
+    fx.flash.scale.setScalar(0.4 + 2.4 * ease(h / 0.3)); fx.flash.material.opacity = Math.max(0, 1 - h / 1.0)
+    moveSparks(fx.sp, h)
+    if (h > 2.2) {
+      drop(egg); egg = null; drop(fx.flash); drop(fx.sp.p)
+      fx.t = -1; fx.flash = null; buttons(); say('Hatched: a chick at stage 0. Tap the table to make it walk.')
+    }
+  } else if (fx.kind === 'grow') {
+    moveSparks(fx.sp, t)
+    if (t > 1.4) { drop(fx.sp.p); fx.t = -1; buttons() }
+  } else if (fx.kind === 'burst') {
+    moveSparks(fx.sp, t)
+    if (body) {
+      const k = ease(t / 1.6)
+      for (const m of fx.glows) { m.emissive.set('#ff6a20'); m.emissiveIntensity = 3 * k }
+      body.scale.setScalar(Math.max(0.001, 1 - k)); body.position.y = 0.3 * k
+      if (t > 1.6) { walker.remove(body); dispose(body); body = null }
+    }
+    if (t > 1.6 && egg == null) {
+      layEgg(); egg.scale.setScalar(0.001); fx.flash = flash('#ffb347', new THREE.Vector3(0, 0.3, 0))
+    }
+    if (egg && t > 1.6) {
+      const u = ease((t - 1.6) / 0.8)
+      egg.scale.setScalar(Math.max(0.001, u))
+      fx.flash.scale.setScalar(2.2 * (1 - u) + 0.2); fx.flash.material.opacity = 1 - u
+    }
+    if (t > 2.6) { drop(fx.sp.p); drop(fx.flash); fx.flash = null; fx.t = -1; buttons(); say('Burst: its egg lies where it stood. 🥚 Hatch to begin again.') }
+  }
+}
+const turnTo = (a, b) => { let d = (a - b) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return d }
+function frameBird (dt) {
+  if (body == null) return
+  const u = body.userData
+  if (u.grow && u.grow.t < 0.8) { u.grow.t += dt; body.scale.setScalar(u.grow.from + (1 - u.grow.from) * ease(u.grow.t / 0.8)) }
+  let hop = 0
+  if (walk.to) {
+    const d = new THREE.Vector3(walk.to.x - walker.position.x, 0, walk.to.z - walker.position.z), dist = d.length()
+    walker.rotation.y += turnTo(Math.atan2(d.x, d.z) - FACING, walker.rotation.y) * Math.min(1, dt * 7)
+    if (dist < 0.02) walk.to = null
+    else {
+      walker.position.addScaledVector(d.normalize(), Math.min(dist, 1.1 * dt))
+      walk.phase += dt * 6
+      hop = 0.07 * u.size * Math.abs(Math.sin(walk.phase * Math.PI))
+    }
+  }
+  // a hop, turning 60 degrees as it goes
+  if (turn) {
+    turn.t += dt
+    const k = Math.min(1, turn.t / 0.35)
+    walker.rotation.y = turn.from + (turn.to - turn.from) * ease(k)
+    hop += 0.16 * u.size * Math.sin(Math.PI * k)
+    if (k >= 1) turn = null
+  }
+  let squash = 1
+  if (u.chirp != null) { u.chirp += dt; squash = 1 + 0.07 * Math.sin(u.chirp * 40) * Math.max(0, 1 - u.chirp / 0.4); if (u.chirp > 0.4) u.chirp = null }
+  body.position.y = hop
+  body.children[0].scale.y = u.size * squash
+  // a peck: two, leaning forward from its feet (its head has no neck of its own to bend)
+  if (peckT >= 0) {
+    peckT += dt
+    const k = Math.min(1, peckT / PECK)
+    body.rotation.z = -0.6 * Math.max(0, Math.sin(4 * Math.PI * k)) ** 2
+    if (k >= 1) { body.rotation.z = 0; peckT = -1 }
+  }
+  // a flap, as the day film's: the wings beat open and shut, quick and small for a chick, slower and wider grown
+  if (flapT >= 0) {
+    flapT += dt
+    const k = Math.min(1, flapT / FLAP), g = stage / 21
+    u.g.userData.openWings?.((0.45 + 0.4 * g) * Math.sin(Math.PI * k) * (0.5 - 0.5 * Math.cos(2 * Math.PI * (6 - 3 * g) * flapT)), 0.9 + 0.35 * g)
+    if (k >= 1) { u.g.userData.openWings?.(0); flapT = -1 }
+  }
+}
+
+// ---- taps and pinches on the picture: a tap sets the egg down or sends the bird walking there; a pinch zooms ----
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+function tableAt (x, y) {
+  ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1)
+  ray.setFromCamera(ndc, camera)
+  const p = ray.ray.intersectPlane(plane, new THREE.Vector3())
+  return p ? world.worldToLocal(p) : null
+}
+const fingers = new Map()
+let down = null, pinch = null
+const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y) }
+const lift = (e) => { fingers.delete(e.pointerId); if (fingers.size < 2) pinch = null }
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (fingers.size === 1) down = { x: e.clientX, y: e.clientY, t: performance.now() }
+  else { down = null; if (fingers.size === 2) pinch = { from: spread(), zoom: view.zoom } }
+})
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!fingers.has(e.pointerId)) return
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (pinch && pinch.from > 0 && fingers.size === 2 && !renderer.xr.isPresenting) zoomTo(pinch.zoom * spread() / pinch.from)
+})
+renderer.domElement.addEventListener('pointercancel', (e) => { lift(e); down = null })
+renderer.domElement.addEventListener('pointerup', (e) => {
+  lift(e)
+  if (down == null || renderer.xr.isPresenting) return
+  const quick = performance.now() - down.t < 450 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 12
+  down = null
+  if (!quick) return
+  const p = tableAt(e.clientX, e.clientY)
+  if (p == null) return
+  if (stage < 0) walker.position.set(p.x, 0, p.z)
+  else walk.to = p
+})
+
+$('hatch').onclick = hatch
+$('grow').onclick = grow
+$('burst').onclick = burst
+$('chirp').onclick = chirp
+$('flap').onclick = () => {
+  if (body == null || flapT >= 0) return
+  flapT = 0
+  const rate = 6 - 3 * stage / 21
+  for (let i = 0; i < Math.floor(FLAP * rate); i++) whoosh(0.14, 1100, 450, 0.035, (i + 0.5) / rate)
+}
+$('peck').onclick = () => {
+  if (body == null || peckT >= 0) return
+  walk.to = null; peckT = 0
+  for (const at of [PECK / 8, 5 * PECK / 8]) whoosh(0.03, 2800, 2200, 0.3, at)
+}
+const turnBy = (by) => {
+  if (body == null) return
+  walk.to = null
+  turn = { from: walker.rotation.y, to: (turn ? turn.to : walker.rotation.y) + by, t: 0 }
+}
+$('left').onclick = () => turnBy(Math.PI / 3)
+$('right').onclick = () => turnBy(-Math.PI / 3)
+$('mute').onclick = () => {
+  micOn = !micOn
+  micGain?.gain.setTargetAtTime(micOn ? 1 : 0, actx.currentTime, 0.015)
+  $('mute').textContent = micOn ? '🔇 Mute camera' : '🎤 Unmute camera'
+}
+
+// ---- what this browser can do ----
+const MIMES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+const mime = window.MediaRecorder ? (MIMES.find((m) => MediaRecorder.isTypeSupported(m)) ?? '') : null
+check('recording a clip', mime != null, mime == null ? 'no MediaRecorder' : (mime || 'the browser’s own format'))
+check('the picture as a video stream', typeof renderer.domElement.captureStream === 'function')
+const recordable = mime != null && typeof renderer.domElement.captureStream === 'function'
+const canShareFiles = (() => { try { return !!navigator.canShare?.({ files: [new File(['x'], 'x.mp4', { type: 'video/mp4' })] }) } catch { return false } })()
+check('a clip to the share sheet', canShareFiles, canShareFiles ? '' : 'it downloads instead')
+const arLine = check('true AR (WebXR)', null, 'checking…')
+;(navigator.xr?.isSessionSupported?.('immersive-ar') ?? Promise.resolve(false)).then((ok) => {
+  arLine.textContent = ok ? '✓ true AR (WebXR)' : '✗ true AR (WebXR): not in this browser'
+  $('ar').hidden = !ok
+}).catch(() => { arLine.textContent = '✗ true AR (WebXR): not in this browser' })
+
+$('go').onclick = async () => {
+  $('start').hidden = true
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)()
+    await actx.resume?.()
+    recDest = actx.createMediaStreamDestination()
+    // Chrome gives the recording nothing while no sound plays, and its recorder then joins the sounds end to end, out
+    // of step with the picture: a silent source keeps the recording fed from the start
+    const hold = actx.createConstantSource(); hold.offset.value = 0; hold.connect(recDest); hold.start()
+    check('sound', true, `${actx.sampleRate} Hz`)
+  } catch (e) { check('sound', false, e.message) }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
+    cam.srcObject = stream
+    await cam.play()
+    videoTex = new THREE.VideoTexture(cam); videoTex.colorSpace = THREE.SRGBColorSpace
+    scene.background = videoTex
+    cover()
+    const s = stream.getVideoTracks()[0].getSettings()
+    check('camera', true, `${s.width}×${s.height}${s.facingMode ? `, ${s.facingMode}` : ''}`)
+  } catch (e) {
+    check('camera', false, e.name || e.message)
+  }
+  layEgg()
+  $('rec').disabled = !recordable
+  say('An egg on your table. Tap the table to move it; size and tilt to sit it there. Then 🥚 Hatch.')
+  window.__ready = true
+  // the camera's own sound, on unless muted: it goes into the clip only, never to the speaker
+  if (recDest == null) return
+  try {
+    const mic = await navigator.mediaDevices.getUserMedia({ audio: true })
+    micGain = actx.createGain(); actx.createMediaStreamSource(mic).connect(micGain); micGain.connect(recDest)
+    const m = mic.getAudioTracks()[0].getSettings()
+    check('camera sound', true, [m.echoCancellation && 'echo cancelling', m.noiseSuppression && 'noise suppression', m.autoGainControl && 'level control'].filter(Boolean).join(', '))
+    $('mute').hidden = false
+  } catch (e) { check('camera sound', false, e.name || e.message) }
+}
+
+// ---- the clip: 1080 by 1920 (9:16, what YouTube Shorts, TikTok and Instagram Reels ask for), or 1920 by 1080 with
+// the phone held sideways; the middle of the picture as drawn, camera and bird, with the sound. While recording the
+// plain view is drawn sharper, so that middle is drawn at the clip's full size, not enlarged ----
+const clipCanvas = document.createElement('canvas'), clipDraw = clipCanvas.getContext('2d', { alpha: false })
+clipCanvas.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none'; document.body.append(clipCanvas)
+function clipShape () {
+  const up = innerHeight >= innerWidth
+  clipCanvas.width = up ? 1080 : 1920; clipCanvas.height = up ? 1920 : 1080
+}
+// the middle of a W by H picture in the clip's shape, as [x, y, width, height]
+function middle (W, H) {
+  const a = clipCanvas.width / clipCanvas.height
+  return W / H > a ? [(W - H * a) / 2, 0, H * a, H] : [0, (H - W / a) / 2, W, W / a]
+}
+function copyClip () {
+  const c = renderer.domElement, [x, y, w, h] = middle(c.width, c.height)
+  clipDraw.drawImage(c, x, y, w, h, 0, 0, clipCanvas.width, clipCanvas.height)
+}
+function stopRec () {
+  if (rec == null) return
+  rec.stop()
+  if (!ar) renderer.setPixelRatio(VIEW_RATIO)
+}
+let rec = null, chunks = [], clip = null, recStart = 0, shared = true
+const clipName = (type) => `foenxyz-table.${type.includes('mp4') ? 'mp4' : 'webm'}`
+$('rec').onclick = () => {
+  if (rec) { stopRec(); return }
+  clipShape()
+  if (!ar) { const [, , w, h] = middle(innerWidth, innerHeight); renderer.setPixelRatio(Math.max(VIEW_RATIO, clipCanvas.width / w, clipCanvas.height / h)) }
+  const stream = clipCanvas.captureStream(30)
+  if (recDest) for (const tr of recDest.stream.getAudioTracks()) stream.addTrack(tr)
+  try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8e6 } : {}) } catch (e) { check('recording', false, e.message); return }
+  const type = rec.mimeType || mime || 'video/webm'
+  chunks = []; kept.start(type)
+  rec.ondataavailable = (e) => {
+    if (!e.data.size) return
+    chunks.push(e.data); kept.add(chunks.length - 1, e.data, type, (performance.now() - recStart) / 1000)
+  }
+  rec.onstop = () => {
+    const secs = (performance.now() - recStart) / 1000
+    clip = new File(chunks, clipName(type), { type: type.split(';')[0] }); shared = false
+    kept.done(chunks.length, type, secs)
+    check('clip recorded', clip.size > 0, `${clipCanvas.width}×${clipCanvas.height}, ${secs.toFixed(1)} s, ${(clip.size / 1e6).toFixed(2)} MB, ${type}`)
+    window.__clip = { size: clip.size, type }
+    rec = null; $('rec').textContent = '⏺ Record'; $('share').hidden = false
+    say('Clip ready: 📤 Share clip.')
+  }
+  rec.start(1000); recStart = performance.now()
+  $('rec').textContent = '⏹ Stop'; $('share').hidden = true
+  say('Recording…')
+  arm()
+}
+async function share () {
+  if (clip == null) return
+  if (canShareFiles && navigator.canShare({ files: [clip] })) {
+    try { await navigator.share({ files: [clip], title: 'foenxyz' }); shared = true; check('shared', true) } catch (e) { check('shared', false, e.name) }
+  } else {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(clip); a.download = clip.name
+    document.body.append(a); a.click(); a.remove(); shared = true; check('downloaded', true)
+  }
+}
+$('share').onclick = share
+$('last').onclick = share
+
+// ---- leaving: while recording, or before the clip is shared, Back asks first. A page entry of our own sits on top:
+// Back takes it away and the page asks, so only a second Back leaves ----
+let leaving = false
+const unsaved = () => rec != null || (clip != null && !shared)
+function arm () {
+  leaving = false; $('leave').hidden = true
+  if (unsaved() && history.state?.guard !== true) history.pushState({ guard: true }, '')
+}
+document.addEventListener('click', arm, true)
+$('stay').onclick = arm
+addEventListener('popstate', () => {
+  if (history.state?.guard === true) return
+  if (!unsaved()) { history.back(); return }
+  leaving = true
+  $('why').textContent = rec ? 'The clip is still recording.' : 'Your clip isn’t shared yet.'
+  $('leave').hidden = false
+})
+addEventListener('beforeunload', (e) => { if (unsaved() && !leaving) { e.preventDefault(); e.returnValue = '' } })
+
+// ---- the last clip, kept in this browser second by second as it records, so a page that goes can't take it along ----
+const kept = (() => {
+  let db = null, said = false
+  const open = () => (db ??= new Promise((ok, no) => {
+    const r = indexedDB.open('foenxyz-table', 1)
+    r.onupgradeneeded = () => r.result.createObjectStore('clip')
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error)
+  }))
+  const run = async (mode, fill) => {
+    const d = await open()
+    return new Promise((ok, no) => {
+      const t = d.transaction('clip', mode), out = fill(t.objectStore('clip'))
+      t.oncomplete = () => ok(out); t.onerror = () => no(t.error); t.onabort = () => no(t.error)
+    })
+  }
+  const told = (p) => p.then(() => { if (!said) { said = true; check('clip kept in this browser', true) } },
+    (e) => { if (!said) { said = true; check('clip kept in this browser', false, e?.name ?? String(e)) } })
+  return {
+    start: (type) => run('readwrite', (s) => { s.clear(); s.put({ type, n: 0 }, 'meta') }).catch(() => {}),
+    add: (i, blob, type, secs) => told(run('readwrite', (s) => { s.put(blob, i); s.put({ type, n: i + 1, secs }, 'meta') })),
+    done: (n, type, secs) => run('readwrite', (s) => { s.put({ type, n, secs, done: true }, 'meta') }).catch(() => {}),
+    load: () => run('readonly', (s) => {
+      const out = { meta: null, parts: [] }
+      s.get('meta').onsuccess = (e) => {
+        out.meta = e.target.result ?? null
+        for (let i = 0; i < (out.meta?.n ?? 0); i++) s.get(i).onsuccess = (g) => { out.parts[i] = g.target.result }
+      }
+      return out
+    })
+  }
+})()
+kept.load().then(({ meta, parts }) => {
+  if (!meta?.n || clip != null || parts.length !== meta.n || !parts.every(Boolean)) return
+  clip = new File(parts, clipName(meta.type), { type: meta.type.split(';')[0] })
+  $('last').textContent = `📤 Share your last clip (${Math.round(meta.secs ?? 0)} s${meta.done ? '' : ', cut short'})`
+  $('last').hidden = false; $('share').hidden = false
+}).catch(() => {})
+
+// ---- true AR, where the browser has it. AR's space starts where the phone is, so the bird waits, shrunk to nothing
+// (hidden, its glow light would change the number of lights); once the table is found it stands there, where the
+// phone points, and follows till a tap sets it down; then a tap sends it walking to the spot under the finger ----
+let ar = null
+const AR_SIZE = 0.1 / 0.7, SUN_AR = new THREE.Vector3(-0.15, 0.4, 0.2)
+// the size slider's scale, in AR fitted to a real table
+function arSize () { return ar ? (ar.found ? Number($('size').value) * AR_SIZE : 1e-6) : Number($('size').value) }
+// only the buttons and sliders keep a tap from reaching the table
+for (const el of document.querySelectorAll('#top button, #top label, #leave')) el.addEventListener('beforexrselect', (e) => e.preventDefault())
+function arBegin (source) {
+  ar = { source, found: false, placed: false, last: null, was: world.position.clone(), walkerWas: walker.position.clone() }
+  walk.to = null; walker.position.set(0, 0, 0); world.scale.setScalar(arSize())
+  Object.assign(sun.shadow.camera, { left: -0.5, right: 0.5, top: 0.5, bottom: -0.5, near: 0.01, far: 2 }); sun.shadow.camera.updateProjectionMatrix()
+  say('Looking for the table: move the phone slowly.')
+}
+// each frame, the point on the table the phone points at: till the bird is set down it stands there
+function arAt (p) {
+  ar.last = p
+  if (ar.placed) return
+  if (!ar.found) { ar.found = true; world.scale.setScalar(arSize()); say('Tap to set it down here.') }
+  world.position.copy(p); floor.position.y = p.y
+  sun.target.position.copy(p); sun.position.copy(p).add(SUN_AR)
+}
+// a tap, once it is set down, sends it walking to the spot under the finger: where the tap's own line of sight meets
+// the table
+const tapRay = new THREE.Ray(), tapTable = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), tapPose = new THREE.Matrix4()
+function fingerSpot (e) {
+  const pose = e?.frame?.getPose?.(e.inputSource.targetRaySpace, renderer.xr.getReferenceSpace())
+  if (!pose) return null
+  tapPose.fromArray(pose.transform.matrix)
+  tapRay.origin.setFromMatrixPosition(tapPose); tapRay.direction.set(0, 0, -1).transformDirection(tapPose)
+  tapTable.constant = -floor.position.y
+  return tapRay.intersectPlane(tapTable, new THREE.Vector3())
+}
+function arTap (e) {
+  if (ar?.last == null) return
+  if (!ar.placed) { ar.placed = true; say('Set down. Tap the table to make it walk there.') }
+  else if (stage >= 0) walk.to = world.worldToLocal(fingerSpot(e) ?? ar.last.clone())
+}
+function arEnd () {
+  world.position.copy(ar.was); walker.position.copy(ar.walkerWas); ar = null; walk.to = null; world.scale.setScalar(arSize())
+  floor.position.y = 0; sun.target.position.set(0, 0, 0); sun.position.set(-1.5, 4, 2)
+  Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 0.1, far: 14 }); sun.shadow.camera.updateProjectionMatrix()
+  scene.background = videoTex ?? new THREE.Color('#3a4150'); aim()
+}
+// the clip in AR: Chrome draws the camera picture itself, outside the page's picture, so while recording each frame is
+// drawn a second time for the clip: the view's middle in the clip's shape, with Chrome's camera frame behind the bird
+// (camera access), the shadow already worked out kept; then copied into the clip
+const clipCam = new THREE.PerspectiveCamera()
+clipCam.matrixAutoUpdate = false; clipCam.matrixWorldAutoUpdate = false
+function drawClipAR (xrFrame) {
+  const view = xrFrame.getViewerPose(renderer.xr.getReferenceSpace())?.views[0]
+  const image = view?.camera ? renderer.xr.getCameraTexture(view.camera) : null
+  if (image == null) return
+  const W = renderer.domElement.width, H = renderer.domElement.height, w = clipCanvas.width, h = clipCanvas.height, pr = renderer.getPixelRatio()
+  // the view's projection and the camera frame, both cut to the view's middle
+  const [, , mw, mh] = middle(W, H), kx = W / mw, ky = H / mh
+  const eye = renderer.xr.getCamera().cameras[0]
+  clipCam.matrixWorld.copy(eye.matrixWorld); clipCam.matrixWorldInverse.copy(eye.matrixWorldInverse)
+  clipCam.projectionMatrix.copy(eye.projectionMatrix)
+  const e = clipCam.projectionMatrix.elements
+  for (const i of [0, 4, 8, 12]) e[i] *= kx
+  for (const i of [1, 5, 9, 13]) e[i] *= ky
+  clipCam.projectionMatrixInverse.copy(clipCam.projectionMatrix).invert()
+  image.colorSpace = THREE.SRGBColorSpace
+  image.repeat.set(1 / kx, 1 / ky); image.offset.set((1 - 1 / kx) / 2, (1 - 1 / ky) / 2)
+  // drawn at the clip's size (smaller only if the picture is), in the picture's lower corner, and copied from there; a
+  // spark's size goes by the whole picture's height, so for this drawing it is kept to the drawing's
+  const s = Math.min(1, W / w, H / h), vw = Math.floor(w * s), vh = Math.floor(h * s), k = vh * ky / H
+  const spark = fx.sp?.p.material
+  const target = renderer.getRenderTarget(), xrWas = renderer.xr.enabled, backWas = scene.background
+  renderer.xr.enabled = false; renderer.shadowMap.autoUpdate = false; scene.background = image
+  if (spark) spark.size *= k
+  renderer.setRenderTarget(null); renderer.setViewport(0, 0, vw / pr, vh / pr)
+  renderer.render(scene, clipCam)
+  clipDraw.drawImage(renderer.domElement, 0, H - vh, vw, vh, 0, 0, w, h)
+  renderer.setViewport(0, 0, W / pr, H / pr)
+  if (spark) spark.size /= k
+  scene.background = backWas; renderer.shadowMap.autoUpdate = true; renderer.xr.enabled = xrWas
+  renderer.setRenderTarget(target)
+}
+// going into AR or out of it stops a recording: the picture changes size there
+$('ar').onclick = async () => {
+  try {
+    stopRec()
+    const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access'], domOverlay: { root: $('ui') } })
+    renderer.xr.enabled = true
+    renderer.xr.setReferenceSpaceType('local')
+    await renderer.xr.setSession(session)
+    scene.background = null
+    const viewer = await session.requestReferenceSpace('viewer')
+    arBegin(await session.requestHitTestSource({ space: viewer }))
+    check('true AR started', true, `features: ${(session.enabledFeatures ?? []).join(', ') || 'not listed'}`)
+    if (!(session.enabledFeatures ?? ['camera-access']).includes('camera-access')) {
+      $('rec').disabled = true; check('recording in AR', false, 'this phone gives no camera access')
+    }
+    session.addEventListener('select', arTap)
+    session.addEventListener('end', () => {
+      stopRec()
+      renderer.xr.enabled = false; arEnd(); $('rec').disabled = !recordable; check('true AR ended', null)
+    })
+  } catch (e) { check('true AR', false, e.message) }
+}
+
+// ---- frames a second, kept apart by what the page is doing: the plain view or AR, recording or not, and how long the
+// clip's second drawing takes in AR (a test line, always the list's last) ----
+const pace = { plain: [0, 0], 'plain recording': [0, 0], AR: [0, 0], 'AR recording': [0, 0] }, clipTime = [0, 0]
+let paceLine = null, paceLast = 0, paceShown = 0
+function paceFrame (now) {
+  if (!$('start').hidden) return
+  const dt = (now - paceLast) / 1000
+  paceLast = now
+  if (dt > 0 && dt < 1) { const p = pace[(ar ? 'AR' : 'plain') + (rec ? ' recording' : '')]; p[0]++; p[1] += dt }
+  if (now - paceShown < 1000) return
+  paceShown = now
+  const fps = (k) => (pace[k][1] > 0.5 ? Math.round(pace[k][0] / pace[k][1]) : '–')
+  paceLine ??= check('frames a second', null)
+  paceLine.textContent = `⏱ frames a second: plain ${fps('plain')} · plain recording ${fps('plain recording')} · AR ${fps('AR')} · AR recording ${fps('AR recording')}` +
+    (clipTime[1] ? ` · clip drawing ${(clipTime[0] / clipTime[1]).toFixed(1)} ms` : '')
+  const c = $('checks'); if (c.lastChild !== paceLine) c.append(paceLine); c.scrollTop = c.scrollHeight
+}
+
+// ---- each frame ----
+const clock = new THREE.Clock()
+renderer.setAnimationLoop((time, xrFrame) => {
+  paceFrame(performance.now())
+  const dt = Math.min(0.05, clock.getDelta())
+  if (xrFrame && ar) {
+    const pose = xrFrame.getHitTestResults(ar.source)[0]?.getPose(renderer.xr.getReferenceSpace())
+    if (pose) { const q = pose.transform.position; arAt(new THREE.Vector3(q.x, q.y, q.z)) }
+  }
+  frameFx(dt)
+  frameBird(dt)
+  warmUp(true)
+  renderer.render(scene, camera)
+  warmUp(false)
+  if (rec && xrFrame && ar) { const t = performance.now(); drawClipAR(xrFrame); clipTime[0] += performance.now() - t; clipTime[1]++ }
+  else if (rec && !renderer.xr.isPresenting) copyClip()
+})
+requestAnimationFrame(prepare)
+</script>
+</body>
+</html>

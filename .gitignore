@@ -1,0 +1,4 @@
+# never commit keys
+*.key
+# films the checks make
+*.mp4

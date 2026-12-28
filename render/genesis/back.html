@@ -1,0 +1,63 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>foenxyz: the genesis egg's back cover</title>
+<!-- The genesis egg's back cover, his words: "The very first egg fell from the sky, no one knows where it came from".
+     Drawn with the code the genesis carries: its night (scene.js) and its egg in its family's colours (lowpoly.js),
+     the nest left out, falling with a trail of its own light. A tool for making the picture; not part of the page the
+     genesis carries.  back.html#text  puts his line on it. -->
+<style>
+  @font-face { font-family: Chewy; src: url(../../video/art/fonts/Chewy-Regular.ttf); }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #040810; }
+  canvas { display: block; }
+  #line { position: fixed; left: 7%; right: 7%; bottom: 6%; text-align: center; font: 52px/1.15 Chewy, sans-serif;
+    color: #f3ecff; text-shadow: 0 2px 14px #000, 0 0 3px #000; }
+</style>
+<div id="line" hidden>The very first egg fell from the sky, no one knows where it came from</div>
+<script src="../vendor/three.js"></script>
+<script src="../shapes.js"></script>
+<script src="../lowpoly.js"></script>
+<script src="looks.js"></script>
+<script src="scene.js"></script>
+<script>
+(function () {
+'use strict'
+const { TRAITS, looksOf } = FOEN.genesis, { glow } = FOEN.shapes
+const { renderer, scene, camera } = FOEN.scene.create(document.body)
+renderer.setSize(innerWidth, innerHeight)
+
+// the genesis egg, every trait 63, in its family's colours; its nest and embers left behind (its shell, core, halo
+// and light are its first four parts)
+const traits = { ...TRAITS, ...looksOf(new Uint8Array(42).fill(63)) }
+const egg = FOEN.lowpoly.drawEgg(THREE, traits, [0, 0, 0], { family: true })
+while (egg.children.length > 4) egg.remove(egg.children[4])
+const light = egg.children[2].material.color.clone()
+
+// falling down and to the right, a little toward us; its crown pointing back the way it came
+const fall = new THREE.Vector3(0.55, -0.72, 0.3).normalize()
+const at = new THREE.Vector3(0.15, 2.15, -1.2)
+egg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), fall.clone().negate())
+egg.position.copy(at).addScaledVector(fall.clone().negate(), 0.32) // the egg's middle at `at`
+scene.add(egg)
+
+// its trail: its own light, fading back up the sky, a white heart inside
+for (let i = 0; i < 34; i++) {
+  const t = i / 33, p = at.clone().addScaledVector(fall, -(0.3 + i * 0.16))
+  const outer = glow(THREE, light, 1.25 * (1 - 0.75 * t), 0.7 * (1 - t) ** 1.4)
+  outer.position.copy(p); scene.add(outer)
+  if (i < 20) { const inner = glow(THREE, '#ffffff', 0.45 * (1 - t), 0.55 * (1 - t / 0.6) ** 1.5); inner.position.copy(p); scene.add(inner) }
+}
+
+// the eye on the rock, looking out and up at it
+camera.position.set(-0.6, 0.9, 5.2)
+camera.lookAt(new THREE.Vector3(0.4, 2.4, -2))
+camera.aspect = innerWidth / innerHeight
+camera.updateProjectionMatrix()
+
+const withText = location.hash.slice(1) === 'text'
+document.getElementById('line').hidden = !withText
+document.fonts.ready.then(() => requestAnimationFrame(() => {
+  renderer.render(scene, camera)
+  window.__done = true
+}))
+})()
+</script>
