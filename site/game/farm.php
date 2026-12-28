@@ -22,8 +22,9 @@ const FARM_ADDRESS = '13ppt9MvDx6CqL68wFWE16fDUEcwJL6qEb';
 // Its eggs and birds name their holder by public key; the farm's address is this key's hash.
 const FARM_KEY = '02b78c30a766545f64c645a319326f32558c63806e1d975d7cd86ff472c70e0615';
 const FARM_DATA = '/srv/data/foenxyz-farm';
-// The queue's lock folder. Nothing else on this server asks the chain services; anything that ever does must share it.
-const FARM_QUEUE = FARM_DATA;
+// The queue's lock folder, the server's one chain queue: every site on it that asks a chain service passes this folder to
+// jetmora's queue, so each service's one lock file paces them all.
+const FARM_QUEUE = '/srv/data/chain-queue';
 
 /** Runs a read once the answer has gone: PHP-FPM sends it first. Under php -S (the checks) the read runs before. */
 function farm_after_answer(array $conf, callable $read): void
