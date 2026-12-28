@@ -4,15 +4,15 @@
 // its own locking script, as its page draws one (draw.js): a bird grown to its stage on its rock, an egg in its nest in
 // its family's colours. A tap on one walks up to it, and its details are typed out over it: the wallet's facts and its
 // line back to the first egg, then its own menu of replays (replay.js), from its life as the site followed it back.
-// Over it the real sky (sky.js): the stars and the Milky Way as they stand over the farm at the nearest midnight, and the
-// Moon where it is, at its phase. The world draws at once; the eggs and birds, and the sky's turn, come from the site's
+// Over it the real sky (sky.js): the stars and the Milky Way as they stand over the farm at the nearest midnight, the
+// Moon where it is, at its phase, and the planets; a star, planet or the Moon gazed at is named, as in grafverse. The world draws at once; the eggs and birds, and the sky's turn, come from the site's
 // one answer (farm.js). three.js, shapes.js, lowpoly.js and looks.js are the
 // genesis's own (draw-copy/), run before this. The lines taken from the wallet's app and the genesis's pages are named
 // where they are copied; checks/home/home-check.mjs pins them.
 import { readFarm, walkLine } from './farm.js?v=4'
 import { FOENXYZ_PHASE } from './wallet-copy/src/foenxyz.js'
 import { makeReplays } from './replay.js?v=1'
-import { makeSky } from './sky.js?v=1'
+import { makeSky } from './sky.js?v=2'
 
 const { rng, jitter, glow } = FOEN.shapes, lowpoly = FOEN.lowpoly
 const { EGG, TRAITS, fieldsOf, numberOf, looksOf } = FOEN.genesis
@@ -571,6 +571,7 @@ function frame (now) {
   camera.rotation.set(me.pitch, me.yaw, 0)
   sky.position.set(me.x, 0, me.z)
   renderer.render(scene, camera)
+  heavens.update(camera, playing != null) // what the player gazes at in the sky, named; not while a replay turns the view
   // the tapped thing's details once the player stands beside it, over it while it is in view, the whole label on the
   // screen; walking away hides them
   if (chosen) {

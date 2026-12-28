@@ -1,13 +1,15 @@
 // © 2026 sun-dive. Business Source License 1.1 - see LICENSE.
 // The farm's sky (site/farm-server/farm/sky.php, site/game/sky.js), offline:
-// - sky.php is Schlyter's method as his tutorial works it: the Sun, the sidereal time and the Moon on its test date;
+// - sky.php is Schlyter's method as his tutorial works it: the Sun, the sidereal time, the Moon and the planets on its
+//   test date;
 // - the Moon where JPL Horizons puts it, at the farm's midnight once a week through 2026 and 2027, and as much of it lit
-//   (horizons-moon.txt, as Horizons answered);
+//   (horizons-moon.txt, as Horizons answered); the planets where it puts them once a month, and about as bright
+//   (horizons-planets.txt);
 // - the sidereal time the IAU's: every farm midnight from 2026 to 2030, each the nearest to its moment;
 // - sky.js turns the sky as it stands: a turn, every star due south at its highest, the pole at the latitude, the west
 //   point at six hours;
 // - the stars are grafverse's, star for star, and the Milky Way its picture, byte for byte, lying where the stars are:
-//   the Magellanic Clouds and the galaxy's centre bright where sky.js puts them;
+//   the Magellanic Clouds and the galaxy's centre bright where sky.js puts them; the constellations are grafverse's;
 // - the site's answer carries the sky.
 //   node sky-check.mjs
 import { readFileSync, existsSync } from 'node:fs'
@@ -41,6 +43,14 @@ ok(near(((t.s.L + 180) % 360) / 15, 13.78925, 2e-5), `the sidereal time at Green
 ok(near(t.m.lon, 306.9484, 1e-4) && near(t.m.lat, -0.5856, 1e-4) && near(t.m.r, 60.6779, 1e-4) && near(t.moon[0], 309.5011, 1e-4) && near(t.moon[1], -19.1032, 1e-4),
   `the Moon on the test date: long ${t.m.lon}, lat ${t.m.lat}, dist ${t.m.r}, RA ${t.moon[0]}, Decl ${t.moon[1]}`)
 
+// ...and the planets on the test date: Mercury seen from the Earth, and Jupiter, Saturn and Uranus pulled on
+const pl = php(`$d = sky_day('1990-04-19 00:00:00'); $p = sky_planets($d, sky_sun($d)); $o = 23.4393 - 3.563E-7 * $d;
+  echo json_encode(['p' => $p, 'mercury' => sky_equatorial($p['Mercury']['lon'], $p['Mercury']['lat'], $o)]);`)
+ok(near(pl.mercury[0], 43.2598, 1e-4) && near(pl.mercury[1], 19.6460, 1e-4) && near(pl.p.Mercury.R, 0.748296, 1e-6),
+  `Mercury on the test date: RA ${pl.mercury[0]}, Decl ${pl.mercury[1]}, R ${pl.p.Mercury.R}`)
+ok(near(pl.p.Jupiter.hlon, 105.2423, 1e-4) && near(pl.p.Saturn.hlon, 289.3824, 1e-4) && near(pl.p.Saturn.hlat, 0.1845, 1e-4) && near(pl.p.Uranus.hlon, 276.7672, 1e-4),
+  `the perturbed planets on the test date: Jupiter ${pl.p.Jupiter.hlon}, Saturn ${pl.p.Saturn.hlon} ${pl.p.Saturn.hlat}, Uranus ${pl.p.Uranus.hlon}`)
+
 // The Moon where Horizons puts it, at the farm's midnight once a week
 const txt = readFileSync(join(HERE, 'horizons-moon.txt'), 'utf8')
 const MON = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 }
@@ -57,6 +67,29 @@ got.forEach((g, i) => {
 })
 ok(want.length > 100 && at === 0 && dRa * 60 < 9 && dDec * 60 < 6 && dLit < 0.005,
   `the Moon on ${want.length} farm midnights: as far as ${(dRa * 60).toFixed(1)}' and ${(dDec * 60).toFixed(1)}' from Horizons, its lit part ${(dLit * 100).toFixed(2)} points`)
+
+// The planets where Horizons puts them, once a month, and about as bright: Schlyter's brightness for Mercury and Venus
+// is older than JPL's, and they never stand over the farm at midnight
+const ptxt = readFileSync(join(HERE, 'horizons-planets.txt'), 'utf8'), pwant = {}
+for (const block of ptxt.split('Target body name: ').slice(1)) {
+  pwant[block.split(' ')[0]] = block.split('$$SOE')[1].split('$$EOE')[0].trim().split('\n').map((l) => {
+    const f = l.split(',').map((x) => x.trim()), [, y, mo, d, h, mi] = /(\d+)-(\w+)-(\d+) (\d+):(\d+)/.exec(f[0])
+    return { t: Date.UTC(+y, MON[mo], +d, +h, +mi) / 1000, ra: +f[3], dec: +f[4], mag: +f[5] }
+  })
+}
+const pgot = php('echo json_encode(array_map(fn($t) => farm_sky($t)["planets"], $in));', pwant.Mercury.map((w) => w.t))
+const BRIGHT = { Mercury: 0.8, Venus: 0.6, Mars: 0.3, Jupiter: 0.3, Saturn: 0.3, Uranus: 0.3, Neptune: 0.3 }
+const pfar = Object.keys(BRIGHT).map((name) => {
+  let pos = 0, mag = 0
+  ;(pwant[name] ?? []).forEach((w, i) => {
+    const g = pgot[i].find((x) => x.name === name)
+    pos = Math.max(pos, Math.hypot((((g.ra - w.ra + 540) % 360) - 180) * Math.cos(w.dec * r), g.dec - w.dec) * 60)
+    mag = Math.max(mag, Math.abs(g.mag - w.mag))
+  })
+  return [name, (pwant[name] ?? []).length, pos, mag]
+})
+ok(pfar.every(([name, n, pos, mag]) => n > 20 && pos < 2 && mag < BRIGHT[name]),
+  `the planets against Horizons: ${pfar.map(([name, n, pos, mag]) => `${name} ${pos.toFixed(1)}' ${mag.toFixed(2)} mag (${n})`).join(', ')}`)
 
 // The sidereal time: the IAU's, at every farm midnight from 2026 to 2030, each the nearest to its moment
 const times = []
@@ -95,6 +128,11 @@ const gvStars = Buffer.from(/pack:"([^"]+)"/.exec(gv)[1], 'base64'), bin = readF
 ok(bin.equals(gvStars) && starsOf(new Uint8Array(bin)).length === +/n:(\d+)/.exec(gv)[1], `sky/stars.bin is not grafverse's ${/n:(\d+)/.exec(gv)[1]} stars`)
 const picture = join(SITE, 'game/sky/milkyway.webp')
 ok(readFileSync(picture).equals(readFileSync(join(GRAFVERSE, 'milkyway.webp'))), "sky/milkyway.webp is not grafverse's")
+const gvCon = readFileSync(join(GRAFVERSE, 'constellations.js'), 'utf8')
+const theirs = new Function(`return ${gvCon.slice(gvCon.indexOf('window.GV_CONSTEL=') + 18).trim().replace(/;\s*$/, '')}`)()
+const ours = JSON.parse(readFileSync(join(SITE, 'game/sky/constellations.json'), 'utf8'))
+ok(JSON.stringify(ours) === JSON.stringify(theirs) && ours.con.length === 89 && ours.stars.every((x) => ours.con[x[2]]),
+  `sky/constellations.json is not grafverse's figures and stars: ${ours.con?.length} figures, ${ours.stars?.length} stars`)
 // ...lying where the stars are: the sphere's point for each place on the picture is where the turn puts that place
 let mwFaults = 0
 for (let lat = -50; lat <= 50; lat += 25) for (let lst = 0; lst < 360; lst += 45) {
@@ -121,7 +159,8 @@ if (raw.status === 0 && existsSync(picture)) {
 // The site's answer carries the sky
 const answer = php(`$_SERVER['REQUEST_METHOD'] = 'GET'; $d = sys_get_temp_dir() . '/sky-check-' . getmypid(); @mkdir($d);
   ob_start(); farm_main(['data' => $d, 'now' => 1798473600, 'http' => null]); $o = ob_get_clean(); @array_map('unlink', glob("$d/*")); @rmdir($d); echo $o;`)
-ok(answer.sky?.at === 1798473600 && answer.sky.lat === 23.7 && Number.isFinite(answer.sky.lst) && Number.isFinite(answer.sky.moon?.phase) && Number.isFinite(answer.sky.sun?.ra),
+ok(answer.sky?.at === 1798473600 && answer.sky.lat === 23.7 && Number.isFinite(answer.sky.lst) && Number.isFinite(answer.sky.moon?.phase) && Number.isFinite(answer.sky.sun?.ra) &&
+  answer.sky.planets?.length === 7 && answer.sky.planets.every((x) => Number.isFinite(x.ra) && Number.isFinite(x.dec) && Number.isFinite(x.mag)),
   `the site's answer: ${JSON.stringify(answer.sky)}`)
 
 console.log(`${fail ? '❌' : '✅'}  ${pass} passed, ${fail} failed  [the farm's sky]`)

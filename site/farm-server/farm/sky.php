@@ -40,15 +40,87 @@ function sky_kepler(float $M, float $e): float
   return $E1;
 }
 
-/** The Sun on day $d: its ecliptic longitude, mean longitude and mean anomaly (degrees), of the date. */
+/** The Sun on day $d: its ecliptic longitude, mean longitude and mean anomaly (degrees), and distance (AU), of the date. */
 function sky_sun(float $d): array
 {
   $w = 282.9404 + 4.70935E-5 * $d;
   $e = 0.016709 - 1.151E-9 * $d;
   $M = sky_rev(356.0470 + 0.9856002585 * $d);
   $E = sky_kepler($M, $e);
-  $v = rad2deg(atan2(sin(deg2rad($E)) * sqrt(1 - $e * $e), cos(deg2rad($E)) - $e));
-  return ['lon' => sky_rev($v + $w), 'L' => sky_rev($w + $M), 'M' => $M];
+  $x = sky_cos($E) - $e;
+  $y = sky_sin($E) * sqrt(1 - $e * $e);
+  return ['lon' => sky_rev(rad2deg(atan2($y, $x)) + $w), 'L' => sky_rev($w + $M), 'M' => $M, 'r' => sqrt($x * $x + $y * $y)];
+}
+
+// The planets' orbital elements: N, i, w, a, e and M on day 0, each followed by its change per day
+const SKY_PLANETS = [
+  'Mercury' => [48.3313, 3.24587E-5, 7.0047, 5.00E-8, 29.1241, 1.01444E-5, 0.387098, 0, 0.205635, 5.59E-10, 168.6562, 4.0923344368],
+  'Venus' => [76.6799, 2.46590E-5, 3.3946, 2.75E-8, 54.8910, 1.38374E-5, 0.723330, 0, 0.006773, -1.302E-9, 48.0052, 1.6021302244],
+  'Mars' => [49.5574, 2.11081E-5, 1.8497, -1.78E-8, 286.5016, 2.92961E-5, 1.523688, 0, 0.093405, 2.516E-9, 18.6021, 0.5240207766],
+  'Jupiter' => [100.4542, 2.76854E-5, 1.3030, -1.557E-7, 273.8777, 1.64505E-5, 5.20256, 0, 0.048498, 4.469E-9, 19.8950, 0.0830853001],
+  'Saturn' => [113.6634, 2.38980E-5, 2.4886, -1.081E-7, 339.3939, 2.97661E-5, 9.55475, 0, 0.055546, -9.499E-9, 316.9670, 0.0334442282],
+  'Uranus' => [74.0005, 1.3978E-5, 0.7733, 1.9E-8, 96.6612, 3.0565E-5, 19.18171, -1.55E-8, 0.047318, 7.45E-9, 142.5905, 0.011725806],
+  'Neptune' => [131.7806, 3.0173E-5, 1.7700, -2.55E-7, 272.8461, -6.027E-6, 30.05826, 3.313E-8, 0.008606, 2.15E-9, 260.2471, 0.005995147],
+];
+
+/**
+ * The planets on day $d, seen from the Earth: each its geocentric ecliptic longitude and latitude (degrees), of the
+ * date, its distances from the Sun (r) and from the Earth (R) in AU, its brightness (magnitude), and its heliocentric
+ * longitude and latitude (hlon, hlat), by Schlyter's formulas: Jupiter's and Saturn's pulls on each other and on Uranus
+ * added, and Saturn's rings.
+ */
+function sky_planets(float $d, array $sun): array
+{
+  $at = [];
+  foreach (SKY_PLANETS as $name => $el) {
+    [$N, $i, $w, $a, $e, $M] = [sky_rev($el[0] + $el[1] * $d), $el[2] + $el[3] * $d, sky_rev($el[4] + $el[5] * $d), $el[6] + $el[7] * $d,
+      $el[8] + $el[9] * $d, sky_rev($el[10] + $el[11] * $d)];
+    $E = sky_kepler($M, $e);
+    $x = $a * (sky_cos($E) - $e);
+    $y = $a * sqrt(1 - $e * $e) * sky_sin($E);
+    $r = sqrt($x * $x + $y * $y);
+    $v = rad2deg(atan2($y, $x));
+    $xh = $r * (sky_cos($N) * sky_cos($v + $w) - sky_sin($N) * sky_sin($v + $w) * sky_cos($i));
+    $yh = $r * (sky_sin($N) * sky_cos($v + $w) + sky_cos($N) * sky_sin($v + $w) * sky_cos($i));
+    $zh = $r * sky_sin($v + $w) * sky_sin($i);
+    $at[$name] = ['lon' => rad2deg(atan2($yh, $xh)), 'lat' => rad2deg(atan2($zh, sqrt($xh * $xh + $yh * $yh))), 'r' => $r, 'M' => $M];
+  }
+  [$Mj, $Ms, $Mu] = [$at['Jupiter']['M'], $at['Saturn']['M'], $at['Uranus']['M']];
+  $at['Jupiter']['lon'] += -0.332 * sky_sin(2 * $Mj - 5 * $Ms - 67.6) - 0.056 * sky_sin(2 * $Mj - 2 * $Ms + 21) + 0.042 * sky_sin(3 * $Mj - 5 * $Ms + 21)
+    - 0.036 * sky_sin($Mj - 2 * $Ms) + 0.022 * sky_cos($Mj - $Ms) + 0.023 * sky_sin(2 * $Mj - 3 * $Ms + 52) - 0.016 * sky_sin($Mj - 5 * $Ms - 69);
+  $at['Saturn']['lon'] += 0.812 * sky_sin(2 * $Mj - 5 * $Ms - 67.6) - 0.229 * sky_cos(2 * $Mj - 4 * $Ms - 2) + 0.119 * sky_sin($Mj - 2 * $Ms - 3)
+    + 0.046 * sky_sin(2 * $Mj - 6 * $Ms - 69) + 0.014 * sky_sin($Mj - 3 * $Ms + 32);
+  $at['Saturn']['lat'] += -0.020 * sky_cos(2 * $Mj - 4 * $Ms - 2) + 0.018 * sky_sin(2 * $Mj - 6 * $Ms - 49);
+  $at['Uranus']['lon'] += 0.040 * sky_sin($Ms - 2 * $Mu + 6) + 0.035 * sky_sin($Ms - 3 * $Mu + 33) - 0.015 * sky_sin($Mj - $Mu + 20);
+  // seen from the Earth: the Sun's place added to each
+  $xs = $sun['r'] * sky_cos($sun['lon']);
+  $ys = $sun['r'] * sky_sin($sun['lon']);
+  $out = [];
+  foreach ($at as $name => $p) {
+    $xg = $p['r'] * sky_cos($p['lon']) * sky_cos($p['lat']) + $xs;
+    $yg = $p['r'] * sky_sin($p['lon']) * sky_cos($p['lat']) + $ys;
+    $zg = $p['r'] * sky_sin($p['lat']);
+    $R = sqrt($xg * $xg + $yg * $yg + $zg * $zg);
+    $lon = sky_rev(rad2deg(atan2($yg, $xg)));
+    $lat = rad2deg(atan2($zg, sqrt($xg * $xg + $yg * $yg)));
+    $FV = rad2deg(acos(max(-1, min(1, ($p['r'] ** 2 + $R * $R - $sun['r'] ** 2) / (2 * $p['r'] * $R)))));
+    $b = 5 * log10($p['r'] * $R);
+    $mag = match ($name) {
+      'Mercury' => -0.36 + $b + 0.027 * $FV + 2.2E-13 * $FV ** 6,
+      'Venus' => -4.34 + $b + 0.013 * $FV + 4.2E-7 * $FV ** 3,
+      'Mars' => -1.51 + $b + 0.016 * $FV,
+      'Jupiter' => -9.25 + $b + 0.014 * $FV,
+      'Saturn' => -9.0 + $b + 0.044 * $FV + (function () use ($lon, $lat, $d) {
+        // the rings' tilt to us, B: open, they brighten it
+        $B = asin(sky_sin($lat) * sky_cos(28.06) - sky_cos($lat) * sky_sin(28.06) * sky_sin($lon - (169.51 + 3.82E-5 * $d)));
+        return -2.6 * sin(abs($B)) + 1.2 * sin($B) ** 2;
+      })(),
+      'Uranus' => -7.15 + $b + 0.001 * $FV,
+      'Neptune' => -6.90 + $b + 0.001 * $FV,
+    };
+    $out[$name] = ['lon' => $lon, 'lat' => $lat, 'r' => $p['r'], 'R' => $R, 'mag' => $mag, 'hlon' => sky_rev($p['lon']), 'hlat' => $p['lat']];
+  }
+  return $out;
 }
 
 /** The Moon on day $d: its ecliptic longitude and latitude (degrees) and distance (Earth radii), of the date. */
@@ -126,7 +198,13 @@ function farm_sky(int $now): array
   [$sra, $sdec] = sky_equatorial($sun['lon'] + $to2000, 0, 23.4393);
   [$mra, $mdec] = sky_equatorial($moon['lon'] + $to2000, $moon['lat'], 23.4393);
   $elong = rad2deg(acos(sky_cos($sun['lon'] - $moon['lon']) * sky_cos($moon['lat'])));
+  $planets = [];
+  foreach (sky_planets($d, $sun) as $name => $p) {
+    [$ra, $dec] = sky_equatorial($p['lon'] + $to2000, $p['lat'], 23.4393);
+    $planets[] = ['name' => $name, 'ra' => round($ra, 3), 'dec' => round($dec, 3), 'mag' => round($p['mag'], 2)];
+  }
   return ['at' => $at, 'lat' => SKY_LAT, 'lst' => round($lst, 3),
     'sun' => ['ra' => round($sra, 3), 'dec' => round($sdec, 3)],
-    'moon' => ['ra' => round($mra, 3), 'dec' => round($mdec, 3), 'phase' => round((1 + sky_cos(180 - $elong)) / 2, 3)]];
+    'moon' => ['ra' => round($mra, 3), 'dec' => round($mdec, 3), 'phase' => round((1 + sky_cos(180 - $elong)) / 2, 3)],
+    'planets' => $planets];
 }
