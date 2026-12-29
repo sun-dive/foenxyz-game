@@ -2,9 +2,12 @@
 // Drives the table page in headless Chromium (fake camera and microphone, touch input, the browser's own Back) and
 // checks: buttons at the top, pinch zoom, camera sound and its mute, Back asking first (by a jump in the history and by
 // the browser's own Back key), the last clip kept, the moves (head first, hop and turn, peck, flap), the flash's glow,
-// and a whole life with no shader compiled.
+// a whole life with no shader compiled, and AR started each way, with a browser's AR stood in for.
 // Saves clip A (sync and sound, measured afterwards) and clip E (cut short by leaving) into <out>.
 // usage: node table-check.mjs <out folder>; then bash measure.sh <out folder>/A.mp4
+//        node table-check.mjs <out folder> clips    its first half alone, A to F (the clip and leaving), and
+//        node table-check.mjs <out folder> moves    its second, G to L (the moves and AR), so both can run at once
+//        node table-check.mjs <out folder> ar       L alone: AR started and left, in seconds
 import { createServer } from 'node:http'
 import { spawn, spawnSync } from 'node:child_process'
 import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises'
@@ -13,7 +16,7 @@ import { join, extname, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('../../site/game', import.meta.url))
-const OUT = process.argv[2]
+const OUT = process.argv[2], HALF = process.argv[3] ?? '' // which part to run: all of it, or 'clips', 'moves' or 'ar'
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript' }
 const server = createServer(async (req, res) => {
   let p = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '')
@@ -73,6 +76,7 @@ await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints
 await send('Emulation.setDeviceMetricsOverride', { width: 443, height: 833, deviceScaleFactor: 1, mobile: true })
 await send('Page.setDownloadBehavior', { behavior: 'deny' })
 
+if (HALF !== 'moves') {
 // A: start, the buttons, the pinch, a recording with camera sound muted for a while, and the clip saved
 await open(); await start()
 console.log('checks:', JSON.stringify(await ev("[...document.querySelectorAll('#checks li')].map(l => l.textContent)")))
@@ -106,7 +110,7 @@ await until('window.__clip != null', 8000)
 console.log('A actions (s after Record):', marks.join(' · '))
 await sleep(1200) // the line moves back to the list's end on its next count, after "clip recorded"
 const paced = await ev("[...document.querySelectorAll('#checks li')].map((l) => l.textContent).find((t) => t.startsWith('⏱')) ?? ''")
-result('the ⏱ line counts frames a second, the plain view and recording apart', /plain \d+ · plain recording \d+ · AR – · AR recording –/.test(paced) &&
+result('the ⏱ line counts frames a second, the plain view and recording apart', /plain \d+, \d+ · AR older –, – · AR newer –, –/.test(paced) &&
   (await ev("document.getElementById('checks').lastChild.textContent.startsWith('⏱')")), paced)
 const sizeA = await ev('clip.size'); await saveClip('A.mp4')
 result('after recording the view is drawn as before', (await ev('renderer.getPixelRatio()')) === (await ev('VIEW_RATIO')))
@@ -157,7 +161,9 @@ dialogs.length = 0
 await back(); await sleep(1500)
 result('after sharing, one Back leaves', (await here()) === 'about:blank', await here())
 result('…with no question and no dialog', dialogs.length === 0, dialogs.join(', '))
+}
 
+if (HALF !== 'clips' && HALF !== 'ar') {
 // G: the moves, sampled each frame in the page: walking head first, a hop and turn of 60 degrees each way, a peck,
 // a flap; the burst's flash drawn over the table
 const watch = (expr, ms) => ev(`new Promise((ok) => { const v = [], t0 = performance.now()
@@ -276,6 +282,54 @@ await writeFile(join(OUT, 'K-clip.png'), Buffer.from(drawn.url.split(',')[1], 'b
 result('AR clip: the view’s middle drawn again into the 1080×1920 clip, camera frame and bird', drawn.spread > 20 && drawn.w === 1080 && drawn.h === 1920,
   `${drawn.w}×${drawn.h}, brightness spread ${drawn.spread.toFixed(0)}`)
 result('AR clip: the page left as it was, its background, AR switch and view', drawn.back && drawn.xr === false && drawn.viewport)
+}
+
+if (HALF !== 'clips') {
+// L: AR started each way and left again, the browser's AR stood in for: what the page has done by the time it asks, and
+// the layer three.js itself then makes. The older way closes the page's own camera and keeps the newer layer out of
+// three.js's sight; the newer is as it was
+const stand = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+  window.__asked = []; window.__made = []
+  window.XRWebGLLayer = class { constructor () { __made.push('XRWebGLLayer'); Object.assign(this, { framebufferWidth: 443, framebufferHeight: 833, framebuffer: null }) } }
+  window.XRWebGLBinding = class { createProjectionLayer () { __made.push('projection layer'); return { textureWidth: 443, textureHeight: 833 } } }
+  const B = XRWebGLBinding.prototype
+  if (!navigator.xr) Object.defineProperty(navigator, 'xr', { value: {} })
+  navigator.xr.isSessionSupported = async () => true
+  navigator.xr.requestSession = async () => {
+    __asked.push({ camera: cam.srcObject?.getVideoTracks()[0]?.readyState ?? 'closed', newer: 'createProjectionLayer' in B })
+    await new Promise((r) => setTimeout(r, 300))
+    if (window.__refuse) throw new DOMException('refused, for the check', 'NotAllowedError')
+    const s = new EventTarget()
+    Object.assign(s, { enabledFeatures: ['hit-test', 'dom-overlay', 'camera-access'], requestReferenceSpace: async () => ({}), requestHitTestSource: async () => ({}),
+      renderState: {}, inputSources: [], updateRenderState () {}, requestAnimationFrame: () => 1, cancelAnimationFrame () {},
+      end: async () => { s.dispatchEvent(new Event('end')) } })
+    return s
+  }
+})()` })).result.identifier
+await send('Page.navigate', { url: 'about:blank' }); await sleep(500); await open()
+await start(); await ev('renderer.getContext().makeXRCompatible = async () => {}, 1')
+const lens = 'cam.srcObject?.getVideoTracks()[0]?.readyState ?? "closed"', label = (b) => ev(`document.getElementById('${b}').hidden ? '' : document.getElementById('${b}').textContent`)
+result('AR: both ways are offered', (await label('ar')) === '🌐 AR, older way' && (await label('arNewer')) === '🌐 AR, newer way', `${await label('ar')} · ${await label('arNewer')}`)
+await shot('9-two-ways.png')
+await press('ar'); await press('ar'); await until('ar != null', 4000); await sleep(200)
+const older = await ev('__asked')
+result('AR, older way: asked for once, the page’s camera closed and the newer layer out of sight', older.length === 1 && older[0].camera === 'closed' && older[0].newer === false, JSON.stringify(older))
+result('…and three.js draws it in the older layer', (await ev('__made.join()')) === 'XRWebGLLayer', await ev('__made.join()'))
+result('…in AR one button leads back, and the camera stays closed', (await label('ar')) === '📷 Camera view' && (await label('arNewer')) === '' && (await ev(lens)) === 'closed' && (await ev('scene.background')) === null)
+await shot('10-in-ar.png')
+await press('ar'); await until(`(${lens}) === 'live'`, 5000); await sleep(300)
+result('📷 Camera view leaves AR, the page’s camera open again behind the egg', (await ev('ar')) === null && (await ev(lens)) === 'live' && (await ev('scene.background === videoTex')) &&
+  (await ev('cam.videoWidth')) > 0 && (await label('ar')) === '🌐 AR, older way')
+await ev('__asked.length = __made.length = 0'); await press('arNewer'); await until('ar != null', 4000); await sleep(200)
+const newer = await ev('__asked')
+result('AR, newer way: as it was, the camera left open and the newer layer in sight', newer.length === 1 && newer[0].camera === 'live' && newer[0].newer === true, JSON.stringify(newer))
+result('…and three.js draws it in the newer', (await ev('__made.join()')) === 'projection layer', await ev('__made.join()'))
+await press('ar'); await until('ar == null', 4000); await sleep(300)
+await ev('__refuse = true, __asked.length = 0'); await press('ar'); await until(`__asked.length === 1 && (${lens}) === 'live'`, 6000); await sleep(200)
+result('AR refused: the page says so, and its camera is open again', (await ev('ar')) === null && (await ev(lens)) === 'live' && (await ev('scene.background === videoTex')) &&
+  (await ev("[...document.querySelectorAll('#checks li')].some((l) => /true AR: refused/.test(l.textContent))")) && (await ev("!document.getElementById('ar').disabled")))
+await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: stand })
+}
 
 console.log('errors:', errors.length ? errors : 'none')
 console.log(fails ? `${fails} FAILED` : 'all passed')

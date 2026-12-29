@@ -35,7 +35,8 @@ button:disabled{opacity:.4}
     <div id="status">foenxyz on your table: a test</div>
     <div class="bar">
       <button id="rec" class="rec" disabled>⏺ Record</button><button id="mute" hidden>🔇 Mute camera</button>
-      <button id="share" hidden>📤 Share clip</button><button id="ar" hidden>🌐 True AR</button>
+      <button id="share" hidden>📤 Share clip</button>
+      <button id="ar" hidden>🌐 AR, older way</button><button id="arNewer" hidden>🌐 AR, newer way</button>
     </div>
     <div class="bar">
       <button id="hatch" disabled>🥚 Hatch</button><button id="grow" disabled>⬆ Grow</button><button id="burst" disabled>🔥 Burst</button>
@@ -150,6 +151,22 @@ function cover () {
   const A = innerWidth / innerHeight, V = (cam.videoWidth / cam.videoHeight) || A, z = view.zoom
   const [w, h] = A > V ? [1, V / A] : [A / V, 1]
   videoTex.repeat.set(w / z, h / z); videoTex.offset.set((1 - w / z) / 2, (1 - h / z) / 2)
+}
+// the page's own camera, behind the plain view. AR needs the phone's camera to itself, so it is closed while AR runs and
+// opened again after; till it is, its last picture stays
+async function openCamera () {
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
+  cam.srcObject = stream
+  await cam.play()
+  const was = videoTex
+  videoTex = new THREE.VideoTexture(cam); videoTex.colorSpace = THREE.SRGBColorSpace
+  if (!ar) scene.background = videoTex
+  cover(); was?.dispose()
+  return stream.getVideoTracks()[0].getSettings()
+}
+function closeCamera () {
+  for (const t of cam.srcObject?.getTracks() ?? []) t.stop()
+  cam.srcObject = null
 }
 // a pinch zooms the view: the picture and the bird enlarge together about the middle, as a camera's zoom does, so
 // the clip records it
@@ -537,10 +554,24 @@ check('the picture as a video stream', typeof renderer.domElement.captureStream 
 const recordable = mime != null && typeof renderer.domElement.captureStream === 'function'
 const canShareFiles = (() => { try { return !!navigator.canShare?.({ files: [new File(['x'], 'x.mp4', { type: 'video/mp4' })] }) } catch { return false } })()
 check('a clip to the share sheet', canShareFiles, canShareFiles ? '' : 'it downloads instead')
+// AR's picture is drawn in one of two kinds of layer. The older (XRWebGLLayer) is in every browser with WebXR; three.js
+// takes the newer, a projection layer, by itself wherever the browser has one, and several Chromes of 2026 got it wrong
+// with the camera behind it. So the browser's newer one is put out of its sight, and back when it is asked for
+const BINDING = window.XRWebGLBinding?.prototype, NEWER = BINDING && Object.getOwnPropertyDescriptor(BINDING, 'createProjectionLayer')
+function drawIn (newer) {
+  if (!NEWER) return
+  if (newer) Object.defineProperty(BINDING, 'createProjectionLayer', NEWER)
+  else delete BINDING.createProjectionLayer
+}
 const arLine = check('true AR (WebXR)', null, 'checking…')
+let arHere = false
+function arButtons () {
+  $('ar').hidden = !arHere; $('ar').textContent = ar ? '📷 Camera view' : '🌐 AR, older way'
+  $('arNewer').hidden = !arHere || !NEWER || ar != null
+}
 ;(navigator.xr?.isSessionSupported?.('immersive-ar') ?? Promise.resolve(false)).then((ok) => {
-  arLine.textContent = ok ? '✓ true AR (WebXR)' : '✗ true AR (WebXR): not in this browser'
-  $('ar').hidden = !ok
+  arLine.textContent = ok ? `✓ true AR (WebXR), ${NEWER ? 'the older layer and the newer' : 'the older layer'}` : '✗ true AR (WebXR): not in this browser'
+  arHere = ok; arButtons()
 }).catch(() => { arLine.textContent = '✗ true AR (WebXR): not in this browser' })
 
 $('go').onclick = async () => {
@@ -555,13 +586,7 @@ $('go').onclick = async () => {
     check('sound', true, `${actx.sampleRate} Hz`)
   } catch (e) { check('sound', false, e.message) }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
-    cam.srcObject = stream
-    await cam.play()
-    videoTex = new THREE.VideoTexture(cam); videoTex.colorSpace = THREE.SRGBColorSpace
-    scene.background = videoTex
-    cover()
-    const s = stream.getVideoTracks()[0].getSettings()
+    const s = await openCamera()
     check('camera', true, `${s.width}×${s.height}${s.facingMode ? `, ${s.facingMode}` : ''}`)
   } catch (e) {
     check('camera', false, e.name || e.message)
@@ -711,8 +736,8 @@ const AR_SIZE = 0.1 / 0.7, SUN_AR = new THREE.Vector3(-0.15, 0.4, 0.2)
 function arSize () { return ar ? (ar.found ? Number($('size').value) * AR_SIZE : 1e-6) : Number($('size').value) }
 // only the buttons and sliders keep a tap from reaching the table
 for (const el of document.querySelectorAll('#top button, #top label, #leave')) el.addEventListener('beforexrselect', (e) => e.preventDefault())
-function arBegin (source) {
-  ar = { source, found: false, placed: false, last: null, was: world.position.clone(), walkerWas: walker.position.clone() }
+function arBegin (source, newer = false) {
+  ar = { source, newer, found: false, placed: false, last: null, was: world.position.clone(), walkerWas: walker.position.clone() }
   walk.to = null; walker.position.set(0, 0, 0); world.scale.setScalar(arSize())
   Object.assign(sun.shadow.camera, { left: -0.5, right: 0.5, top: 0.5, bottom: -0.5, near: 0.01, far: 2 }); sun.shadow.camera.updateProjectionMatrix()
   say('Looking for the table: move the phone slowly.')
@@ -783,43 +808,64 @@ function drawClipAR (xrFrame) {
   scene.background = backWas; renderer.shadowMap.autoUpdate = true; renderer.xr.enabled = xrWas
   renderer.setRenderTarget(target)
 }
-// going into AR or out of it stops a recording: the picture changes size there
-$('ar').onclick = async () => {
+// going into AR or out of it stops a recording: the picture changes size there. In AR the same button leads back to the
+// camera view, for a phone whose AR shows no camera picture. The newer way is as the page was on 25 Dec 2026: its own
+// camera left open
+let session = null
+async function startAR (newer) {
+  stopRec()
+  // a second tap waits for the first to be settled
+  $('ar').disabled = $('arNewer').disabled = true
+  drawIn(newer)
+  if (!newer) closeCamera()
   try {
-    stopRec()
-    const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access'], domOverlay: { root: $('ui') } })
+    session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access'], domOverlay: { root: $('ui') } })
+    session.addEventListener('end', () => {
+      stopRec(); session = null
+      renderer.xr.enabled = false
+      if (ar) arEnd()
+      $('rec').disabled = !recordable; check('true AR ended', null)
+      arButtons(); cameraBack()
+    })
     renderer.xr.enabled = true
     renderer.xr.setReferenceSpaceType('local')
     await renderer.xr.setSession(session)
     scene.background = null
     const viewer = await session.requestReferenceSpace('viewer')
-    arBegin(await session.requestHitTestSource({ space: viewer }))
-    check('true AR started', true, `features: ${(session.enabledFeatures ?? []).join(', ') || 'not listed'}`)
+    arBegin(await session.requestHitTestSource({ space: viewer }), newer)
+    arButtons()
+    check('true AR started', true, `the ${newer && NEWER ? 'newer' : 'older'} layer; features: ${(session.enabledFeatures ?? []).join(', ') || 'not listed'}`)
     if (!(session.enabledFeatures ?? ['camera-access']).includes('camera-access')) {
       $('rec').disabled = true; check('recording in AR', false, 'this phone gives no camera access')
     }
     session.addEventListener('select', arTap)
-    session.addEventListener('end', () => {
-      stopRec()
-      renderer.xr.enabled = false; arEnd(); $('rec').disabled = !recordable; check('true AR ended', null)
-    })
-  } catch (e) { check('true AR', false, e.message) }
+  } catch (e) {
+    check('true AR', false, e.message)
+    if (session) session.end().catch(() => {}); else cameraBack()
+  } finally { $('ar').disabled = $('arNewer').disabled = false }
 }
+async function cameraBack () {
+  scene.background = videoTex ?? new THREE.Color('#3a4150')
+  if (cam.srcObject) return
+  try { await openCamera() } catch (e) { check('camera', false, e.name || e.message) }
+}
+$('ar').onclick = () => { if (session) session.end(); else startAR(false) }
+$('arNewer').onclick = () => startAR(true)
 
-// ---- frames a second, kept apart by what the page is doing: the plain view or AR, recording or not, and how long the
-// clip's second drawing takes in AR (a test line, always the list's last) ----
-const pace = { plain: [0, 0], 'plain recording': [0, 0], AR: [0, 0], 'AR recording': [0, 0] }, clipTime = [0, 0]
+// ---- frames a second, kept apart by what the page is doing: the plain view or AR, each way of AR, recording or not, and
+// how long the clip's second drawing takes in AR (a test line, always the list's last) ----
+const pace = { plain: [0, 0], 'plain recording': [0, 0], older: [0, 0], 'older recording': [0, 0], newer: [0, 0], 'newer recording': [0, 0] }, clipTime = [0, 0]
 let paceLine = null, paceLast = 0, paceShown = 0
 function paceFrame (now) {
   if (!$('start').hidden) return
   const dt = (now - paceLast) / 1000
   paceLast = now
-  if (dt > 0 && dt < 1) { const p = pace[(ar ? 'AR' : 'plain') + (rec ? ' recording' : '')]; p[0]++; p[1] += dt }
+  if (dt > 0 && dt < 1) { const p = pace[(ar ? (ar.newer ? 'newer' : 'older') : 'plain') + (rec ? ' recording' : '')]; p[0]++; p[1] += dt }
   if (now - paceShown < 1000) return
   paceShown = now
   const fps = (k) => (pace[k][1] > 0.5 ? Math.round(pace[k][0] / pace[k][1]) : '–')
   paceLine ??= check('frames a second', null)
-  paceLine.textContent = `⏱ frames a second: plain ${fps('plain')} · plain recording ${fps('plain recording')} · AR ${fps('AR')} · AR recording ${fps('AR recording')}` +
+  paceLine.textContent = `⏱ frames a second, and recording: plain ${fps('plain')}, ${fps('plain recording')} · AR older ${fps('older')}, ${fps('older recording')} · AR newer ${fps('newer')}, ${fps('newer recording')}` +
     (clipTime[1] ? ` · clip drawing ${(clipTime[0] / clipTime[1]).toFixed(1)} ms` : '')
   const c = $('checks'); if (c.lastChild !== paceLine) c.append(paceLine); c.scrollTop = c.scrollHeight
 }
