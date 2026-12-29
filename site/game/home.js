@@ -3,14 +3,15 @@
 // clearing of render/world.html, walked round by tap, drag or keys. Each is drawn by the genesis egg's drawing code from
 // its own locking script, as its page draws one (draw.js): a bird grown to its stage on its rock, an egg in its nest in
 // its family's colours. A tap on one walks up to it, and its details are typed out over it: the wallet's facts and its
-// line back to the first egg, then its own menu of replays (replay.js), from its life as the site followed it back.
+// line back to the first egg, then its own menu: its replays (replay.js), from its life as the site followed it back, and
+// a bird's way onto the visitor's own table (ar/).
 // Over it the real sky (sky.js): the stars and the Milky Way as they stand over the farm at the nearest midnight, the
 // Moon where it is, at its phase, and the planets; a star, planet or the Moon gazed at is named, as in grafverse. The world draws at once; the eggs and birds, and the sky's turn, come from the site's
 // one answer (farm.js). three.js, shapes.js, lowpoly.js and looks.js are the
 // genesis's own (draw-copy/), run before this. The lines taken from the wallet's app and the genesis's pages are named
 // where they are copied; checks/home/home-check.mjs pins them.
 import { readFarm, walkLine } from './farm.js?v=4'
-import { FOENXYZ_PHASE } from './wallet-copy/src/foenxyz.js'
+import { FOENXYZ_FIELDS_BYTES, FOENXYZ_PHASE } from './wallet-copy/src/foenxyz.js'
 import { makeReplays } from './replay.js?v=1'
 import { makeSky } from './sky.js?v=2'
 
@@ -69,8 +70,8 @@ function typeOut (it, n) {
     d.append(rest)
     return d
   }))
-  // once all is typed, its replays, from its life as the site followed it back
-  if (n >= it.total && it.life) it.el.append(menuOf(it))
+  // once all is typed, its menu
+  if (n >= it.total && (it.life || it.kind === 'bird')) it.el.append(menuOf(it))
 }
 
 // ---- the land: a clearing in a wide valley; hAt gives the ground's height anywhere ----
@@ -323,20 +324,27 @@ const freed = (o) => o.traverse((x) => {
   if (!SHARED.has(x.geometry)) x.geometry?.dispose()
   for (const mt of [x.material].flat()) if (mt != null && !SHARED.has(mt)) mt.dispose()
 })
-// ---- the replays: a tapped egg's or bird's own menu under its details, two for a bird, one for an egg; a replay
-// plays where it stands, its lines in its label, the view turned to it, and ends with the egg or bird as it stands now,
-// the player back where they stood; one who drags, walks or zooms while it plays has the view to themselves ----
+// ---- the menu under a tapped egg's or bird's details: its replays, two for a bird, one for an egg, once the site knows
+// its life; and for a bird the AR page (ar/), where it stands on the visitor's own table to be filmed. A replay plays
+// where the egg or bird stands, its lines in its label, the view turned to it, and ends with it as it stands now, the
+// player back where they stood; one who drags, walks or zooms while it plays has the view to themselves ----
 let replay = null // made at the first replay, once the camera is
 let playing = null
 function menuOf (it) {
   const m = document.createElement('div')
   m.className = 'menu'
   const kinds = it.kind === 'bird' ? [['burstHatch', 'Burst and hatch'], ['hatchNow', 'Hatch to now']] : [['burst', 'Burst']]
-  for (const [kind, label] of kinds) {
+  for (const [kind, label] of it.life ? kinds : []) {
     const b = document.createElement('button')
     b.type = 'button'; b.textContent = `▶ ${label}`
     b.addEventListener('click', (e) => { e.stopPropagation(); playReplay(it, kind) })
     m.append(b)
+  }
+  // the AR page draws it from its script's own fields, carried in the link
+  if (it.kind === 'bird') {
+    const a = document.createElement('a')
+    a.href = `ar/#script=${it.r.lockHex.slice(0, 2 * FOENXYZ_FIELDS_BYTES)}`; a.textContent = '📷 AR'
+    m.append(a)
   }
   return m
 }

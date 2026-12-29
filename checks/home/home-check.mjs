@@ -5,7 +5,7 @@
 // - the drawing code is the genesis egg's own: draw-copy/ holds render/'s files byte for byte, and they are what the
 //   minted drawing page (render/genesis/foenxyz-draw.html) carries;
 // - home.js draws each egg and bird as the genesis's pages do (draw.js, scene.js), and labels it with the wallet's facts;
-// - a tapped egg or bird offers its replays, by their names;
+// - a tapped egg or bird offers its replays, by their names, and a bird the AR page (checks/ar holds that page);
 // - no script the page runs keeps anything in the browser: the site remembers the farm.
 //   node home-check.mjs
 import { readFileSync } from 'node:fs'
@@ -94,11 +94,15 @@ for (const piece of ['if (s.phase === FOENXYZ_PHASE.EGG) {', 'title: `Egg · gen
   ok(theirs?.includes(piece) && fnText(home, 'function facts(')?.includes(piece), `the wallet's fxFacts and home.js's facts differ at ${piece}`)
 ok(/f\.lines, walkLine\(it\.r\.walk\)/.test(home), 'a label leaves off the wallet\'s line back to the first egg')
 
-// A tapped one's replays, by their names: a bird's two, an egg's one, offered once its life is typed out under its details
+// A tapped one's replays, by their names: a bird's two, an egg's one, offered once its life is typed out under its details;
+// and a bird's way to the AR page, whether its life is known or not
 ok(home.includes(`it.kind === 'bird' ? [['burstHatch', 'Burst and hatch'], ['hatchNow', 'Hatch to now']] : [['burst', 'Burst']]`),
   "a bird's replays are not Burst and hatch and Hatch to now, or an egg's not Burst")
-ok(home.includes('it.life = it.r.life ?? null') && home.includes('if (n >= it.total && it.life) it.el.append(menuOf(it))'),
-  'a label offers replays other than once typed out, with the life the site gives')
+ok(home.includes('it.life = it.r.life ?? null') && home.includes("if (n >= it.total && (it.life || it.kind === 'bird')) it.el.append(menuOf(it))"),
+  'a label offers its menu other than once typed out, with the life the site gives or for a bird')
+const menu = fnText(home, 'function menuOf (') ?? ''
+ok(menu.includes('for (const [kind, label] of it.life ? kinds : [])'), 'a menu offers replays without the life they replay')
+ok(/if \(it\.kind === 'bird'\) \{[^}]*`ar\/#script=\$\{it\.r\.lockHex\.slice\(0, 2 \* FOENXYZ_FIELDS_BYTES\)\}`/.test(menu), 'a bird does not lead to the AR page by the first part of its script, or an egg does')
 
 // The browser keeps nothing: no script the page runs stores anything in it
 for (const f of reached.keys()) ok(!/localStorage|sessionStorage|indexedDB|caches\./.test(readFileSync(f, 'utf8')), `${relative(GAME, f)} keeps something in the browser`)
