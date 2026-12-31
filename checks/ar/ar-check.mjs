@@ -305,14 +305,20 @@ const parts = {
     await b.ev("new Promise((ok) => { indexedDB.open('foenxyz-ar').onsuccess = (e) => { const d = e.target.result, t = d.transaction('clips', 'readwrite'); t.objectStore('clips').clear(); t.oncomplete = () => { d.close(); ok() } } })")
     const kept = probe(join(b.downloads, (await b.saves('save'))[0]?.[0] ?? 'none'))
     ok(kept.picture?.width === 1080 && Number(kept.picture?.duration) > 0.9 && (await b.pair()) === 'Save · Share', "it is saved whole, though the browser's own copy is gone", `${Number(kept.picture?.duration).toFixed(1)} s`)
-    await b.film(1)
+    await b.film(1); const KEEP = 'Clip ready. Save or share it to keep it.'
     ok(b.downs.length === n + 1 && (await b.pair()) === 'Save · Share' && (await b.ev('__t.clips.unsaved')), 'a clip made there is not saved by itself: it waits, with both')
+    ok((await b.line()) === KEEP, 'and the page says so', await b.line())
     await b.ev('window.__cancel = true'); await b.press('share'); await sleep(150); await b.back()
     ok((await b.where()) === '/ar/' && /isn’t saved yet/.test(await b.ev("document.getElementById('leave').offsetParent ? document.getElementById('why').textContent : ''")), 'till it is saved or shared, Back asks first')
-    await b.press('stay'); await b.ev('window.__cancel = false'); await b.film(1); await b.press('share'); await sleep(200)
+    await b.press('stay'); await b.ev('window.__cancel = false'); await b.press('rec'); await b.until('__t.clips.seconds > 1'); const filming = await b.line()
+    await b.press('rec'); await b.until('!__t.clips.recording'); await sleep(300); await b.press('share'); await sleep(200)
     ok((await b.ev('__shared.length')) === 1 && (await b.ev('__t.clips.unsaved')) && b.downs.length === n + 1, 'a second is shared, and the first still waits')
+    ok(/^Tap the table/.test(filming) && (await b.line()) === KEEP, 'the line is gone while it records, and says so of the first again', `${filming} / ${await b.line()}`)
     const [waited] = (await b.saves('save'))[0] ?? [], second = await b.ev('__shared[0][0]')
     ok(NAME.test(waited ?? '') && waited < second && !(await b.ev('__t.clips.unsaved')), 'and is next: ⬇ saves it, and both are safe', `${waited}, then ${second}`)
+    ok((await b.line()) === `Saved to Downloads:\n${waited}`, 'which it says')
+    await b.film(1); const third = await b.line(); await b.press('share'); await sleep(200)
+    ok(third === KEEP && /^Tap the table/.test(await b.line()) && !(await b.ev('__t.clips.unsaved')), 'a third is shared, and with none waiting the line is gone', await b.line())
     b.dialogs.length = 0; await b.back(); ok((await b.where()) === '/favicon.svg' && b.dialogs.length === 0, 'then one Back leaves with no question')
     return b
   },

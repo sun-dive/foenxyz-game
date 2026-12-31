@@ -214,10 +214,12 @@ addEventListener('pointerdown', () => sound.wake(), true)
 addEventListener('click', () => sound.wake(), true)
 
 // ---- the buttons, each as things stand ----
+const KEEP = 'Clip ready. Save or share it to keep it.' // where clips wait for a button
 const clips = makeClips({ sound, changed (saved) {
   buttons()
   if (saved.length) say(`Saved to Downloads:\n${saved.join('\n')}`)
-  else if (session && clips.unsaved && !clips.recording) say('Clip ready. It saves to Downloads when you exit AR.')
+  else if (clips.unsaved && !clips.recording) say(session ? 'Clip ready. It saves to Downloads when you exit AR.' : KEEP)
+  else if ($('line').textContent === KEEP) say(TIP)
 } })
 // a button's sign and its word
 const face = (b, sign, word) => { $(b).firstChild.textContent = sign; $(b).lastChild.textContent = word }
