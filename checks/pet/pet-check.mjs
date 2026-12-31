@@ -1,0 +1,244 @@
+// © 2026 sun-dive. Business Source License 1.1 - see LICENSE.
+// The 3D view of a player's own egg or bird (site/game/pet), driven in headless Chromium. First, offline, what it fetches
+// and the names it gives the traits; then four parts, all at once:
+//   traits  a hatch as the chain recorded it: the egg's DNA scan shows the 42 traits of the bird it became, each arrow the
+//           step from its parent; that bird, opened by its own script, shows the same
+//   links   what opens it: the wallet's OPEN; an egg not yet mined; links that are no foenxyz, or no such DNA
+//   framing birds at the ends of every trait, at three ages, whole in what the words leave free of a phone held upright, a
+//           phone sideways and a desktop; and each trait's row goes to the part it shows on
+//   sound   the DNA scan's sound: none before it, the same at every scan, each egg's its own, never past full scale
+// usage: node pet-check.mjs [part ...]      all four, or those named. Needs chromium.
+import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { dirname, extname, join, normalize, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const HERE = dirname(fileURLToPath(import.meta.url)), GAME = resolve(HERE, '../../site/game'), PET = join(GAME, 'pet'), RENDER = resolve(HERE, '../../render')
+const WALLET = resolve(HERE, '../../../GitHub/foenxyz-wallet')
+const { hatchTraits } = await import(join(WALLET, 'src/foenxyzBuilder.js')), { parseFoenxyzScript, FOENXYZ_PHASE, FOENXYZ_FIELDS_BYTES } = await import(join(WALLET, 'src/foenxyz.js'))
+const tmp = mkdtempSync(join(tmpdir(), 'pet-check-')), sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const hex = (b) => Buffer.from(b).toString('hex'), bytes = (h) => Uint8Array.from(Buffer.from(h, 'hex'))
+let failed = 0, passed = 0
+const lines = (title) => {
+  const out = []
+  return { ok: (c, what, note = '') => { c ? passed++ : failed++; out.push(`  ${c ? '✓' : '✗'} ${what}${note !== '' ? `: ${note}` : ''}`) }, print: () => console.log([title, ...out].join('\n')) }
+}
+
+// ---- the page's own files ----
+const script = readFileSync(join(PET, 'pet.js'), 'utf8')
+{
+  const { ok, print } = lines('the page')
+  const page = readFileSync(join(PET, 'index.html'), 'utf8'), DRAW = ['three.js', 'shapes.js', 'lowpoly.js', 'looks.js', 'scene.js']
+  const runs = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => /^<script defer src="([^"]+)">$/.exec(m[0])?.[1] ?? m[0])
+  ok(runs.map((s) => s.replace(/\?v=\d+$/, '')).join() === [...DRAW.map((f) => `../draw-copy/${f}`), 'sound.js', 'pet.js'].join(), "it runs the genesis's drawing code, in order, then its own two scripts", runs.slice(-2).join(', '))
+  const ours = readFileSync(join(GAME, 'draw-copy/scene.js')), theirs = readFileSync(join(RENDER, 'genesis/scene.js'))
+  ok(ours.equals(theirs) && readFileSync(join(RENDER, 'genesis/foenxyz-draw.html'), 'utf8').includes(theirs.toString().trimEnd()), 'its night and its placing of a token are those the minted drawing page carries')
+  for (const f of ['pet.js', 'sound.js']) ok(!/localStorage|sessionStorage|indexedDB|caches\.|document\.cookie|\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|\bimport\b/.test(readFileSync(join(PET, f), 'utf8')), `${f} keeps nothing in the browser and asks for nothing`)
+  print()
+}
+
+// ---- the site, its script with a line more, which hands the check what it holds; and one whose moves take no time ----
+const HANDS = `;window.__t = { framed, pointsOf, piecesOf, free, camera, LIST, get shown () { return shown }, get busy () { return !!(glide || growing || scan) } }\n})()`
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.svg': 'image/svg+xml' }, asked = new Set()
+const server = createServer((req, res) => {
+  let p = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)); if (p.endsWith('/')) p += 'index.html'
+  const quick = p.startsWith('/quick/')
+  if (quick) p = p.slice(6)
+  asked.add(p)
+  try {
+    let body = readFileSync(join(GAME, p))
+    if (p === '/pet/pet.js') {
+      body = body.toString().replace(/\}\)\(\)\s*$/, HANDS)
+      if (quick) body = body.replace(/goHome\(\d+\)/g, 'goHome(1)').replace('GROW_MS = 1100', 'GROW_MS = 1').replace('SCAN_MS = 2400', 'SCAN_MS = 1')
+    }
+    res.writeHead(200, { 'content-type': TYPES[extname(p)] ?? 'application/octet-stream' }); res.end(body)
+  } catch { res.writeHead(404); res.end() }
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const SITE = `http://127.0.0.1:${server.address().port}`
+
+// ---- the eggs and birds: a hatch the farm's checks recorded, from its transactions; others made from its scripts ----
+const FIELDS = 2 * FOENXYZ_FIELDS_BYTES, AT = FIELDS - 84, STAGE = 2 * (34 + 33 + 9 + 6 + 1) + 2 + 18 + 2
+const double = (b) => createHash('sha256').update(createHash('sha256').update(b).digest()).digest()
+function readTx (text) {
+  const b = Buffer.from(text, 'hex'), ins = [], outs = []
+  let i = 4
+  const count = () => { const c = b[i++]; if (c < 253) return c; if (c === 253) { i += 2; return b.readUInt16LE(i - 2) } i += 4; return b.readUInt32LE(i - 4) }, take = (n) => b.subarray(i, i += n)
+  for (let n = count(); n > 0; n--) { const from = Buffer.from(take(32)).reverse().toString('hex'), at = b.readUInt32LE(i); i += 4; ins.push({ from, at, script: take(count()) }); i += 4 }
+  for (let n = count(); n > 0; n--) { i += 8; outs.push(take(count())) }
+  return { id: Buffer.from(double(b)).reverse().toString('hex'), ins, outs }
+}
+const txs = new Map()
+for (const [asked, a] of Object.entries(JSON.parse(readFileSync(resolve(HERE, '../farm-check/farm-answers.json'), 'utf8')).answers)) if (asked.endsWith('/hex')) { const t = readTx(a.text.trim()); txs.set(t.id, t) }
+const tokenAt = (s) => { try { return parseFoenxyzScript(Uint8Array.from(s)) } catch { return null } }
+function aHatch () {
+  for (const t of txs.values()) {
+    const [coin] = t.ins, egg = txs.get(coin.from)?.outs[coin.at], bird = t.outs.find((o) => tokenAt(o)?.phase === FOENXYZ_PHASE.PHOENIX)
+    if (!egg || !bird || tokenAt(egg)?.phase !== FOENXYZ_PHASE.EGG) continue
+    // its egg's block, by the 80-byte header the hatch carries
+    for (let k = 0; k < coin.script.length - 81; k++) if (coin.script[k] === 0x4c && coin.script[k + 1] === 80) { const header = coin.script.subarray(k + 2, k + 82); if (double(header).readUInt32LE(28) === 0) return { egg, bird, header } }
+  }
+  return null
+}
+const hatch = aHatch()
+if (hatch == null) { console.log('✗ no hatch found in farm-answers.json'); process.exit(1) }
+const egg = hex(hatch.egg).slice(0, FIELDS), bird = hex(hatch.bird).slice(0, FIELDS), dna = hex(hatchTraits(bytes(egg.slice(AT)), Uint8Array.from(hatch.header)))
+const two = (n) => n.toString(16).padStart(2, '0'), every = (v) => two(v).repeat(42), bred = (traits, stage) => bird.slice(0, STAGE) + two(stage) + bird.slice(STAGE + 2, AT) + traits
+
+// ---- a browser of its own for each part ----
+async function browser (name, [width, height, phone = true] = [412, 839], before = '') {
+  const profile = join(tmp, name)
+  const chrome = spawn('/usr/bin/chromium', ['--headless', '--no-sandbox', '--hide-scrollbars', '--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--mute-audio',
+    '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' })
+  let devtools = null
+  for (let i = 0; i < 150 && devtools == null; i++) { await sleep(80); const f = join(profile, 'DevToolsActivePort'); if (existsSync(f)) devtools = readFileSync(f, 'utf8').split('\n')[0] }
+  const tab = await (await fetch(`http://127.0.0.1:${devtools}/json/new?about:blank`, { method: 'PUT' })).json(), ws = new WebSocket(tab.webSocketDebuggerUrl)
+  await new Promise((r) => { ws.onopen = r })
+  let id = 0; const pending = new Map(), errors = []
+  ws.onmessage = (m) => {
+    const d = JSON.parse(m.data)
+    if (d.id) { pending.get(d.id)?.(d.result ?? {}); pending.delete(d.id) }
+    if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text)
+    if (d.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(d.params.type)) errors.push(d.params.args.map((a) => a.value ?? a.description).join(' '))
+  }
+  const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })) })
+  const ev = async (expression) => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) errors.push(`${expression.slice(0, 80)}: ${r.exceptionDetails.exception?.description ?? ''}`); return r.result?.value }
+  const until = async (expression, ms = 9000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(30)) if (await ev(`!!(${expression})`)) return true; return false }
+  for (const m of ['Runtime.enable', 'Page.enable']) await send(m)
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone })
+  if (before) await send('Page.addScriptToEvaluateOnNewDocument', { source: before })
+  return {
+    ev, until, errors,
+    open: async (link, way = '') => {
+      await send('Page.navigate', { url: 'about:blank' }); await until("location.href === 'about:blank'")
+      await send('Page.navigate', { url: `${SITE}${way}/pet/#${link}` }); await until("window.__t && document.readyState === 'complete'")
+    },
+    // a button by the words on it
+    press: (words) => ev(`[...document.querySelectorAll('button')].find((b) => b.offsetParent && b.textContent.includes(${JSON.stringify(words)})).click()`),
+    still: () => until('!__t.busy'),
+    // each trait's row: its byte, its steps from the first bird's, its arrow, its name
+    rows: () => ev(`[...document.querySelectorAll('.trait')].map((r) => [+r.dataset.k, Number(r.querySelector('.steps').textContent.replace('−', '-').replace(/[^-\\d]/g, '')), /▲/.test(r.textContent) ? 1 : /▼/.test(r.textContent) ? -1 : 0, r.firstChild.textContent])`),
+    says: () => ev(`({ what: document.getElementById('what').textContent, ways: [...document.querySelectorAll('#ways button')].map((b) => b.textContent + (b.disabled ? ' (off)' : '')).join(' · '),
+      told: document.getElementById('told').textContent, rows: document.querySelectorAll('.trait').length, which: document.getElementById('others').hidden ? '' : document.getElementById('which').textContent })`),
+    close: async () => { ws.close(); const gone = new Promise((r) => chrome.once('exit', r)); chrome.kill(); await gone },
+  }
+}
+
+const PARTS = {
+  async traits () {
+    const { ok, print } = lines('traits'), b = await browser('traits')
+    await b.open(`script=${egg}&dna=${dna}&script=${bird}`, '/quick')
+    const real = Array.from(hatch.bird.subarray(FOENXYZ_FIELDS_BYTES - 42, FOENXYZ_FIELDS_BYTES), (v) => v - 63), parent = Array.from(hatch.egg.subarray(FOENXYZ_FIELDS_BYTES - 42, FOENXYZ_FIELDS_BYTES), (v) => v - 63)
+    const inOrder = (rows) => rows.reduce((o, [k, steps]) => { o[k] = steps; return o }, []).join()
+    const first = await b.says()
+    ok(first.rows === 0 && first.ways === '🧬 DNA scan' && /already fixed, by the block/.test(first.told), 'an egg, before its scan: no trait shown, and the scan offered', first.ways)
+    await b.press('DNA scan'); await b.until("document.querySelectorAll('.trait').length === 42")
+    const scanned = await b.rows()
+    ok(inOrder(scanned) === real.join(), "its scan shows the traits of the bird it became, all 42, as the chain recorded them", `${scanned.filter((r) => r[1]).length} away from the first bird's`)
+    ok(scanned.every(([k, , arrow]) => arrow === real[k] - parent[k]) && scanned.some((r) => r[2] !== 0), 'each arrow is the step it took from its parent', `${scanned.filter((r) => r[2] > 0).length} up, ${scanned.filter((r) => r[2] < 0).length} down`)
+    ok(scanned.every((r, i) => i === 0 || Math.abs(scanned[i - 1][1]) >= Math.abs(r[1])), 'the furthest from the first bird come first')
+    ok((await b.says()).ways === 'Egg · Chick · Grown', 'then the egg, the chick and the grown bird it hatches into')
+    await b.press('Grown'); await b.still()
+    ok(await b.ev('__t.shown.stage') === 21, 'grown: at its last stage')
+    await b.press('›'); await b.still()
+    const hatched = await b.rows()
+    ok(inOrder(hatched) === real.join() && hatched.every((r) => r[2] === 0), 'the bird itself, by its own script: the same 42, and no arrows', (await b.says()).which)
+    // each name beside its own byte in the genesis's list (render/genesis/foenxyz-traits.txt)
+    const names = []
+    for (const l of readFileSync(join(RENDER, 'genesis/foenxyz-traits.txt'), 'utf8').split('\n')) {
+      const one = /^\s*(\d+)\s+(\S.*?)(?:\s{2,}|$)/.exec(l), three = /^(\d+)-\d+\s+(\w[\w ]*): depth, hue, pattern/.exec(l.trim())
+      if (three) ['depth', 'hue', 'pattern'].forEach((what, j) => { names[+three[1] + j] = `${three[2]}: ${what}` }); else if (one) names[+one[1]] = one[2]
+    }
+    const plain = (t) => t.toLowerCase().replace('colour depth', 'depth').replace(/: \d+$/, ''), off = hatched.filter(([k, , , name]) => plain(name) !== names[k])
+    ok(names.length === 42 && off.length === 0, "each by its name in the genesis's list", off.map(([k, , , n]) => `${k} ${n} / ${names[k]}`).join(', '))
+    ok(b.errors.length === 0, 'no error', b.errors.join(' | '))
+    await b.close(); print()
+  },
+
+  async links () {
+    const { ok, print } = lines('links'), b = await browser('links')
+    // the wallet's OPEN: its own code, given three tokens, one of them an egg whose block it has read, one an egg not yet mined
+    const app = readFileSync(join(WALLET, 'src/app.js'), 'utf8'), from = app.indexOf('const FX_PET = '), code = app.slice(from, app.indexOf('\n}\n', app.indexOf('function fxPetUrl(', from)) + 2)
+    const held = [[hex(hatch.bird), 'a'], [hex(hatch.egg), 'b'], [hex(hatch.egg), 'c']].map(([lockHex, id]) => ({ txId: id.repeat(64), outputIndex: 0, lockHex }))
+    const link = new Function('FOENXYZ_PHASE', 'FOENXYZ_FIELDS_BYTES', 'fxState', 'fxDna', 'fxBirthTxId', 'fxOutpoint', 'fxGroups', 'fxBirds', `${code}\nreturn fxPetUrl`)(FOENXYZ_PHASE, FOENXYZ_FIELDS_BYTES,
+      (t) => tokenAt(bytes(t.lockHex)), new Map([[held[1].txId, dna]]), (t) => t.txId, (t) => `${t.txId}:${t.outputIndex}`, (birds) => new Map(birds.map((t) => [t.txId, [t]])), held)
+    const opens = async (t) => { const u = new URL(link(t)); await b.open(u.hash.slice(1), '/quick'); return { at: u.origin + u.pathname, ...await b.says() } }
+    const e = await opens(held[1])
+    ok(e.at === 'https://foen.xyz/pet/' && e.what === 'Egg · generation 1'.replace(' · ', '') && e.which === '2 of 2' && e.ways === '🧬 DNA scan', "the wallet's OPEN on an egg: that egg, its scan ready, and the player's others beside it", `${e.what}, ${e.which}`)
+    const p = await opens(held[0]); ok(/^Phoenix/.test(p.what) && p.which === '1 of 2' && p.rows === 42, 'on a bird: that bird, its 42 traits at once', `${p.what}, ${p.which}`)
+    const soon = await opens(held[2]); ok(/^Egg/.test(soon.what) && soon.which === '3 of 3' && soon.ways === '🧬 DNA scan (off)' && /fixed once its block is mined/.test(soon.told), 'on an egg not yet mined: the scan off, and why', soon.told)
+    const none = async (what, hash) => { await b.open(hash, '/quick'); const s = await b.says(); ok(s.what === '' && s.rows === 0 && /from your own wallet/.test(s.told), `${what}: no egg or bird, and the way to the wallet`) }
+    await none('no link', ''); await none('a link that is no foenxyz', 'script=zz&dna=12'); await none('a trait past its end', `script=${bred(two(127) + every(63).slice(2), 3)}`)
+    await b.open(`script=${egg}&dna=${two(bytes(egg.slice(AT))[0] + 2)}${egg.slice(AT + 2)}`, '/quick')
+    ok((await b.says()).ways === '🧬 DNA scan (off)', "DNA more than a step from its parent's is no egg's: not taken")
+    await b.open(`script=${hex(hatch.egg)}&dna=${dna}`, '/quick'); ok((await b.says()).ways === '🧬 DNA scan', 'a whole script does as well as its fields')
+    ok(b.errors.length === 0, 'no error', b.errors.join(' | '))
+    await b.close(); print()
+  },
+
+  async framing () {
+    const { ok, print } = lines('framing'), mixed = Array.from({ length: 42 }, (_, i) => two(i % 2 ? 126 : 0)).join('')
+    // how much of the token falls outside what the words leave free, in px (0: all of it inside)
+    const OUT = `(() => { const { shown, pointsOf, camera, free } = __t; camera.updateMatrixWorld(); let out = 0
+      for (const p of pointsOf([shown.bird ?? shown.egg])) { p.project(camera); const x = (p.x + 1) / 2 * innerWidth, y = (1 - p.y) / 2 * innerHeight; out = Math.max(out, free.x - x, x - free.x - free.w, free.y - y, y - free.y - free.h) } return Math.round(out) })()`
+    // every row tapped: how far the part it goes to stands from the middle
+    const TAP = `(async () => { const frame = () => new Promise((r) => requestAnimationFrame(r)), off = []
+      for (const row of document.querySelectorAll('button.trait')) { row.click(); while (__t.busy) await frame(); await frame(); const { camera, free, piecesOf, shown, LIST } = __t, part = LIST[+row.dataset.k][3]; camera.updateMatrixWorld()
+        const at = piecesOf(shown.bird, part).map((p) => p.project(camera)), mid = (l) => (Math.min(...l) + Math.max(...l)) / 2
+        const d = Math.hypot(mid(at.map((p) => (p.x + 1) / 2 * innerWidth)) - free.x - free.w / 2, mid(at.map((p) => (1 - p.y) / 2 * innerHeight)) - free.y - free.h / 2); if (d > 10) off.push(part + ' ' + Math.round(d) + 'px') }
+      return [document.querySelectorAll('button.trait').length, off] })()`
+    await Promise.all([['a phone held upright', 412, 839], ['a phone sideways', 839, 412], ['a desktop', 1366, 768, false]].map(async ([name, ...screen]) => {
+      const b = await browser(name.replaceAll(' ', '-'), screen), out = []
+      for (const [what, traits] of [['every trait at 0', every(0)], ['at 126', every(126)], ['at 0 and 126 by turns', mixed]]) for (const stage of [0, 10, 21]) {
+        await b.open(`script=${bred(traits, stage)}`, '/quick'); await b.still()
+        const px = await b.ev(OUT); if (!(px <= 0)) out.push(`${what}, stage ${stage}: ${px} px out`)
+      }
+      ok(out.length === 0, `${name}: nine birds whole in the free part`, out.join('; '))
+      await b.open(`script=${bred(every(126), 21)}`, '/quick'); await b.still()
+      const [n, off] = await b.ev(TAP) ?? [0, ['no answer']]
+      ok(n === 40 && off.length === 0, `${name}: each of the 40 rows drawn goes to its part, in the middle`, off.join('; '))
+      ok(b.errors.length === 0, `${name}: no error`, b.errors.join(' | '))
+      await b.close()
+    }))
+    print()
+  },
+
+  async sound () {
+    const { ok, print } = lines('sound')
+    // the page's sound drawn into a buffer, its clock held: each run is the same scan at the same moments. Its breath of air
+    // is chance's own, so it is stilled where two tunes are compared
+    const HELD = `(() => { const RATE = 48000, ctx = new OfflineAudioContext(2, 5 * RATE, RATE), on = OfflineAudioContext.prototype.resume, stop = OfflineAudioContext.prototype.suspend
+      let made = 0
+      ctx.resume = () => Promise.resolve(); window.AudioContext = function () { made++; return ctx }
+      window.__scan = async (still) => { const { play } = FOEN.scanSound, chance = Math.random
+        if (still) FOEN.scanSound.play = (...a) => { Math.random = () => 0.5; play(...a); Math.random = chance }
+        const before = made, there = stop.call(ctx, 0.5), whole = ctx.startRendering(); await there; document.getElementById('scan').click(); on.call(ctx)
+        const b = await whole, l = b.getChannelData(0), r = b.getChannelData(1); let peak = 0, early = 0, end = 0, sum = 0, notes = ''
+        for (let i = 0; i < l.length; i++) { const v = Math.max(Math.abs(l[i]), Math.abs(r[i])); peak = Math.max(peak, v); if (i < 0.5 * RATE) early = Math.max(early, v); if (i > 4.9 * RATE) end = Math.max(end, v) }
+        for (let i = 0; i + 2400 <= l.length; i += 2400) { sum = 0; for (let k = i; k < i + 2400; k++) sum += l[k] * l[k] + r[k] * r[k]; notes += Math.round(1e4 * Math.sqrt(sum / 4800)) + ' ' }
+        return { before, made, peak, early, end, notes } } })()`
+    const other = Uint8Array.from(hatch.header); other[70] ^= 0x5a // the same egg's copy, in another block
+    const copy = hex(hatchTraits(bytes(egg.slice(AT)), other)), b = await browser('sound', undefined, HELD), heard = []
+    for (const [d, still] of [[dna, false], [dna, true], [dna, true], [copy, true]]) { await b.open(`script=${egg}&dna=${d}`); heard.push(await b.ev(`__scan(${still})`)) }
+    const [one, tune, again, another] = heard
+    ok(one.before === 0 && one.early === 0 && one.made === 1, 'silent until the scan is pressed, its sound made only then')
+    ok(one.peak > 0.05 && heard.every((h) => h.peak < 0.9), 'heard, and never past full scale', heard.map((h) => h.peak.toFixed(2)).join(', '))
+    ok(tune.notes === again.notes && tune.notes !== another.notes, "an egg's tune is the same at every scan, and another copy's is its own")
+    ok(one.end < 0.02, 'over within five seconds', one.end.toFixed(3))
+    // each bead sounds as the ring reaches it: the page's own two sums, one the other's inverse
+    const sums = /const ringAt = .*/.exec(script)?.[0].replace(/\/\/.*/, '') ?? '', { ringAt, reached } = new Function(`const ease = (t) => t * t * (3 - 2 * t); ${sums}; return { ringAt, reached }`)()
+    ok(Array.from({ length: 101 }, (_, i) => i / 100).every((t) => Math.abs(reached(ringAt(t)) - t) < 1e-6), 'each note at the moment the ring reaches its bead')
+    ok(b.errors.length === 0, 'no error', b.errors.join(' | '))
+    await b.close(); print()
+  },
+}
+const wanted = process.argv.slice(2).filter((a) => PARTS[a])
+await Promise.all((wanted.length ? wanted : Object.keys(PARTS)).map((k) => PARTS[k]()))
+const own = [...asked].filter((p) => !/^\/(pet\/(index\.html|pet\.js|sound\.js)|draw-copy\/(three|shapes|lowpoly|looks|scene)\.js|favicon\.svg)$/.test(p))
+if (own.length) { failed++; console.log(`  ✗ it asked the site for more: ${own.join(', ')}`) } else { passed++; console.log('  ✓ every part: nothing asked for but its own files and the drawing code') }
+server.close(); server.closeAllConnections(); rmSync(tmp, { recursive: true, force: true })
+console.log(`${failed ? '❌' : '✅'}  ${passed} passed, ${failed} failed  [foen.xyz/pet, a player's own egg or bird in 3D]`)
+process.exit(failed ? 1 : 0)

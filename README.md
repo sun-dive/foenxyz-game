@@ -11,6 +11,8 @@ This repository holds the game's code: the farm you walk round on foen.xyz, and 
   genesis egg carries.
 - `site/game/ar`: the AR page. A phoenix from the farm stands on your own table, seen through your phone's camera, to
   play with and to film.
+- `site/game/pet`: your own egg or phoenix in 3D, opened from your wallet, with its 42 traits. An egg's DNA scan shows the
+  traits it already has, before it hatches.
 - `site/farm-server`: the farm's server. It reads the chain and walks each egg and phoenix back to the very first egg.
 - `render/`: the drawing code, and the genesis's files as minted: the page that draws every egg and phoenix, the rules,
   the 42 traits and the covenant in BASIC.
@@ -39,6 +41,7 @@ node checks/farm-check/stream-check.mjs      the farm's requests
 node checks/farm-check/site-check.mjs        the farm's site, run by php -S on recorded answers
 node checks/home/home-check.mjs              the farm page
 node checks/ar/ar-check.mjs                  the AR page, driven in headless Chromium
+node checks/pet/pet-check.mjs                your own egg or phoenix in 3D, driven in headless Chromium
 node checks/table-check/table-check.mjs out  the table page, filmed; then bash checks/table-check/measure.sh out/A.mp4
 ```
 

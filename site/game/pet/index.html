@@ -1,0 +1,92 @@
+<!doctype html>
+<!-- © 2026 sun-dive. Business Source License 1.1 - see LICENSE. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>foen.xyz · your foenxyz</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<meta name="description" content="Your own foenxyz, egg or bird, in 3D, with its 42 traits.">
+<!-- Fetched as the page loads, all at once: the genesis's drawing code, which the farm has already, the night its drawing
+     page draws a token in, and the page's own two scripts -->
+<script defer src="../draw-copy/three.js"></script>
+<script defer src="../draw-copy/shapes.js"></script>
+<script defer src="../draw-copy/lowpoly.js"></script>
+<script defer src="../draw-copy/looks.js"></script>
+<script defer src="../draw-copy/scene.js"></script>
+<script defer src="sound.js?v=1"></script>
+<script defer src="pet.js?v=1"></script>
+<style>
+  [hidden] { display: none !important; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #040810; overflow: hidden; color: #f4ede4; font: 15px/1.35 system-ui, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #view { position: fixed; inset: 0; }
+  #view canvas { display: block; }
+  button { font: 600 14px/1.2 system-ui, sans-serif; border: 0; border-radius: 10px; background: #1d2440e6; color: #fff; cursor: pointer; }
+  button:disabled { cursor: default; opacity: 0.55; }
+
+  /* over the picture, at its top: what it is, which of the player's it is, and the ways to see it */
+  #top { position: fixed; left: 0; right: 0; top: 0; pointer-events: none; background: linear-gradient(#000c, #0007 65%, #0000);
+    padding: calc(12px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 18px calc(16px + env(safe-area-inset-left, 0px)); }
+  #top a, #top button { pointer-events: auto; }
+  .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
+  .mark { color: #f4ede4; text-decoration: none; font: 800 22px/1 system-ui, sans-serif; letter-spacing: 0.5px; }
+  #others { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+  #others button { width: 44px; height: 36px; font-size: 20px; }
+  #what { margin: 4px 0 10px; font-size: 15px; font-weight: 400; text-shadow: 0 1px 3px #000; }
+  #what b { font-size: 19px; margin-right: 6px; }
+  #ways { display: flex; gap: 8px; }
+  #ways button { height: 42px; padding: 0 16px; }
+  #ways button[aria-pressed="true"], #scan { background: #f3c76a; color: #1b1206; }
+
+  /* its traits: under the picture on a phone held upright, beside it where there is room. No row can be tapped in the
+     strip at the screen's very bottom, where a phone keeps its own Back */
+  #traits { position: fixed; left: 0; right: 0; bottom: 0; height: 44%; overflow-y: auto; overscroll-behavior: contain;
+    background: #060b17f2; border-top: 1px solid #26304d; border-radius: 16px 16px 0 0; }
+  #traits::after { content: ''; position: sticky; display: block; bottom: 0; height: calc(26px + env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(#060b1700, #060b17 60%); }
+  /* with little to say, it leaves the picture the room */
+  #traits.brief { height: auto; max-height: 44%; }
+  @media (orientation: landscape) {
+    #top { right: auto; width: calc(100% - min(390px, 46%)); }
+    #traits { left: auto; top: 0; height: auto; width: min(390px, 46%); border-top: 0; border-left: 1px solid #26304d; border-radius: 0; }
+    #traits.brief { bottom: auto; max-height: 100%; border-bottom: 1px solid #26304d; border-radius: 0 0 0 16px; }
+  }
+  #told { padding: 14px 16px 6px; }
+  #told p { margin: 0; color: #aeb8d4; font-size: 13px; }
+  #told p.say { color: #f4ede4; font-size: 16px; line-height: 1.45; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  .trait { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; width: 100%; padding: 9px 16px 10px; border-radius: 0;
+    background: none; color: inherit; text-align: left; font-weight: 400; font-size: 15px; border-top: 1px solid #ffffff12; scroll-margin: 8px 0 40px; }
+  .trait[aria-pressed="true"] { background: #f3c76a26; }
+  .trait .steps { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .up { color: #ffc46b; } .down { color: #93aaff; }
+  .road { grid-column: 1 / -1; display: grid; grid-template-columns: 6.4em minmax(0, 1fr) 6.4em; align-items: center; gap: 8px; color: #98a2b8; font-size: 12px; line-height: 1.15; }
+  .road span:last-child { text-align: right; }
+  .bar { position: relative; height: 12px; }
+  .bar i { position: absolute; display: block; }
+  /* the way from one end to the other: a wedge where it is a size, a plain bar where it is not, or the colours themselves */
+  .bar .way { inset: 0; border-radius: 6px; background: #34405f center / 100% 100% no-repeat; }
+  .bar .size { clip-path: polygon(0 40%, 100% 0, 100% 100%, 0 60%); border-radius: 0; }
+  .bar .mid { left: 50%; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: #ffffff80; }
+  .bar .was { width: 10px; height: 10px; margin: 1px 0 0 -5px; border-radius: 50%; border: 2px solid #ffffff90; }
+  .bar .is { width: 16px; height: 16px; margin: -2px 0 0 -8px; border-radius: 50%; border: 3px solid #fff; background: #0a1020; box-shadow: 0 0 5px #000; }
+  summary { padding: 13px 16px; color: #aeb8d4; font-size: 14px; cursor: pointer; border-top: 1px solid #ffffff12; }
+</style>
+<body>
+<div id="view"></div>
+<div id="top">
+  <div class="line">
+    <a class="mark" href="../">foen.xyz</a>
+    <div id="others" hidden><button id="before" type="button" aria-label="the one before">‹</button><span id="which"></span><button id="after" type="button" aria-label="the next one">›</button></div>
+  </div>
+  <h1 id="what"></h1>
+  <div id="ways"></div>
+</div>
+<div id="traits">
+  <div id="told"></div>
+  <ol id="moved"></ol>
+  <details id="rest" hidden><summary></summary><ol id="same"></ol></details>
+</div>
+</body>
+</html>
