@@ -4,13 +4,15 @@
 // (src/foenxyzBuilder.js: scanIncomingFoenxyz, its cache too: a transaction in a block below the last one read is not
 // read again), and each egg and bird walked back to the first egg by the wallet's walk (walk.php), each step proved
 // once and kept for good, with the outpoint it came from and its script, so each token's life can be followed back
-// (life.php) for the page's replays. What it proved is the farm the page draws. One read at a time; past its time a read
-// stops, keeps what it has done, and the next goes on from there. After a read that finished, only the answers it used
-// are kept. Pinned to the wallet by checks/farm-check/site-check.mjs.
+// (life.php) for the page's replays; and each egg's own traits are worked out from its block (dna.php) for its DNA scan.
+// What it proved is the farm the page draws. One read at a time; past its time a read stops, keeps what it has done, and
+// the next goes on from there. After a read that finished, only the answers it used are kept. Pinned to the wallet by
+// checks/farm-check/site-check.mjs.
 declare(strict_types=1);
 require_once __DIR__ . '/chain.php';
 require_once __DIR__ . '/walk.php';
 require_once __DIR__ . '/life.php';
+require_once __DIR__ . '/dna.php';
 
 const FARM_READ_SECONDS = 240;   // how long one read may ask the chain; the next read goes on from where it stopped
 
@@ -156,8 +158,8 @@ function farm_read(array $conf): bool
       foreach ($steps as [$o, $n, $s]) $proved[$o] = [$n, $from[$o] ?? null, $s];
     };
     $last = farm_load($conf, 'farm.json');
-    $lastWalk = $lastLife = [];
-    foreach ($last['farm'] ?? [] as $t) { $lastWalk[$t['outpoint']] = $t['walk'] ?? null; $lastLife[$t['outpoint']] = $t['life'] ?? null; }
+    $lastOf = [];
+    foreach ($last['farm'] ?? [] as $t) $lastOf[$t['outpoint']] = array_intersect_key($t, ['walk' => 0, 'life' => 0, 'dna' => 0]);
     $farm = null;
     $unfinished = false;
     try {
@@ -168,7 +170,7 @@ function farm_read(array $conf): bool
       foreach ($held['tokens'] as $t) {
         $outpoint = "{$t['txId']}:{$t['outputIndex']}";
         $entry = ['outpoint' => $outpoint, 'script' => $t['lockHex'], 'satoshis' => $t['satoshis']] + (isset($t['height']) ? ['height' => $t['height']] : []);
-        $before = ['walk' => $lastWalk[$outpoint] ?? null, 'life' => $lastLife[$outpoint] ?? null];
+        $before = ($lastOf[$outpoint] ?? []) + ['walk' => null, 'life' => null];
         if ($unfinished) { $farm[] = $entry + $before; continue; }
         $walk = new FxWalk($deps, FX_GENESIS, array_map(fn(array $p) => $p[0], $proved));
         try {
@@ -183,7 +185,15 @@ function farm_read(array $conf): bool
         }
         $keep($walk, $r['proved']);
         unset($r['proved']);
-        $farm[] = $entry + ['walk' => $r, 'life' => $r['result'] === 'proved' ? farm_life($proved, $outpoint) : null];
+        // the block it was born in cannot change, nor its header: with no answer now, its traits are those read before
+        $dna = $before['dna'] ?? null;
+        try {
+          $dna = farm_dna($deps, $t['txId'], (string)hex2bin($t['lockHex'])) ?? $dna;
+        } catch (FarmOutOfTime) {
+          $unfinished = true;
+        } catch (Throwable) {
+        }
+        $farm[] = $entry + ['walk' => $r, 'life' => $r['result'] === 'proved' ? farm_life($proved, $outpoint) : null] + ($dna === null ? [] : ['dna' => $dna]);
       }
     } catch (FarmOutOfTime) {
       $unfinished = true;

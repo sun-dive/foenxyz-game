@@ -8,6 +8,8 @@
 // - what the PHP finds the farm's key holds is what the wallet's scan finds, its cache too;
 // - the farm the site proves is the wallet's reading of it, egg by egg and bird by bird, and the page draws it;
 // - each egg's and bird's life, which the page replays, is what its line records, a line through a burst too;
+// - each egg's own traits, which the page's DNA scan shows, are the wallet's reading of them, from the block it was born
+//   in; none before that block, and those read before stand while the chain does not answer;
 // - a visit is one request, answered at once; the first starts a read; once due, a read asks the chain only what can
 //   change, and walks no step proved before;
 // - with the chain down, the farm proved before stands;
@@ -27,7 +29,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { lasting, replaying } from './answers.mjs'
-import { WALLET, readThrough, WalletProvider, useTransport, FARM_ADDRESS, FARM_KEY } from './wallet-read.mjs'
+import { WALLET, readThrough, walkDeps, WalletProvider, useTransport, FARM_ADDRESS, FARM_KEY } from './wallet-read.mjs'
 import { parseFoenxyzScript, foenxyzScript, FOENXYZ_PHASE } from '../../../GitHub/foenxyz-wallet/src/foenxyz.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -141,6 +143,16 @@ async function walletFarm(answers) {
   const rows = await readThrough(t, { provider: new WalletProvider(FARM_ADDRESS), known: new Map() })
   return rows.map((r) => ({ outpoint: `${r.txId}:${r.outputIndex}`, script: r.lockHex, satoshis: r.satoshis, height: r.height ?? null, walk: walkOf(r.walk) }))
 }
+// An egg's own traits as the wallet's DNA scan reads them (its app's fxReadDna): its parent's, which its script lists, each
+// a step on by the header of the block it was born in, its own transaction's or the one its script names. None for a bird
+const birthOf = (t, s) => (s.born.every((b) => b === 0) ? t.outpoint.split(':')[0] : Buffer.from(s.born).reverse().toString('hex'))
+async function walletDna(answers, t) {
+  const s = parseFoenxyzScript(Buffer.from(t.script, 'hex'))
+  if (s.phase !== FOENXYZ_PHASE.EGG) return undefined
+  useTransport(replaying(answers))
+  const deps = walkDeps(new WalletProvider(FARM_ADDRESS)), block = await deps.getBlockOf(birthOf(t, s))
+  return block?.blockHash == null ? undefined : Buffer.from(builder.hatchTraits(s.traits, await deps.getHeaderBytes(block.blockHash))).toString('hex')
+}
 const sitesFarm = (f) => (f ?? []).map((t) => ({ outpoint: t.outpoint, script: t.script, satoshis: t.satoshis, height: t.height ?? null, walk: walkOf(t.walk) }))
 const said = (f) => f.map((t) => `${t.outpoint.slice(0, 8)}… ${farm.walkLine(t.walk)}`).join(' · ') || 'nothing'
 const linesOf = (ls) => (ls ?? ['nothing drawn']).slice().sort().join(' · ')
@@ -192,11 +204,15 @@ try {
   ok(v1.lines === shownLines, `the first visit shows ${v1.lines}`)
   ok(first.length > 0 && first.every((x) => !x.startsWith('MISSING')), `the first read asked ${first.filter((x) => x.startsWith('MISSING')).length} things never recorded: ${first.find((x) => x.startsWith('MISSING'))}`)
 
-  // What the site gives: the wallet's reading of the farm, each egg and bird its script, its line and its life, nothing more
-  const given = await site.answer()
+  // What the site gives: the wallet's reading of the farm, each egg and bird its script, its line and its life, an egg its
+  // own traits too, and nothing more
+  const given = await site.answer(), isEgg = (t) => parseFoenxyzScript(Buffer.from(t.script, 'hex')).phase === FOENXYZ_PHASE.EGG
   ok(JSON.stringify(sitesFarm(given.farm)) === JSON.stringify(wanted) && given.reading === false, `the site's farm: ${said(sitesFarm(given.farm))}`)
-  ok(given.farm.every((t) => JSON.stringify(Object.keys(t).sort()) === JSON.stringify(['life', 'outpoint', 'satoshis', 'script', 'walk', ...(t.height ? ['height'] : [])].sort())),
-    'the site gives something more than each egg and bird, its script, its line and its life')
+  ok(given.farm.every((t) => JSON.stringify(Object.keys(t).sort()) === JSON.stringify(['life', 'outpoint', 'satoshis', 'script', 'walk', ...(t.height ? ['height'] : []), ...(isEgg(t) ? ['dna'] : [])].sort())),
+    "the site gives something more than each egg and bird, its script, its line, its life and an egg's own traits")
+  const dnas = []
+  for (const t of given.farm) dnas.push(await walletDna(V.answers, t))
+  ok(dnas.some((d) => d?.length === 84) && given.farm.every((t, i) => t.dna === dnas[i]), `an egg's own traits, by the site ${given.farm.map((t) => t.dna)}, by the wallet ${dnas}`)
   const bytes = JSON.stringify(given).length
   ok(bytes < given.farm.length * 3000, `the site's answer is ${bytes} bytes for ${given.farm.length} eggs and birds`)
   // each life, for the page's replays, is what the token's own line records: the farm's eggs come from the first egg,
@@ -329,6 +345,31 @@ try {
   ok(lifeOf(op('9'), gap) === null, 'with a step on its line not kept, a bird still has a life')
 }
 
+// The traits an egg hatches with are the wallet's hatchTraits of its parent's and its block's header, whatever they are. A
+// copy's block is that of its own transaction, any other's that of the one its script names; a bird has none to work out,
+// nor has an egg whose block is not mined yet
+{
+  const hex = (b) => Buffer.from(b).toString('hex'), some = (what, n) => createHash('shake256', { outputLength: n }).update(what).digest()
+  const cases = Array.from({ length: 400 }, (_, i) => [some(`traits ${i}`, 42).map((b) => (i % 4 ? b % 127 : 126 * (b & 1))), some(`header ${i}`, 80)])
+  const sites = php('echo json_encode(array_map(fn($c) => bin2hex(fx_hatch_traits(hex2bin($c[0]), hex2bin($c[1]))), $in));', cases.map((c) => c.map(hex)))
+  const wrong = cases.flatMap(([t, h], i) => (sites[i] === hex(builder.hatchTraits(t, h)) ? [] : [i]))
+  ok(sites.length === 400 && wrong.length === 0, `the traits an egg hatches with, by the site otherwise than by the wallet in ${wrong.length} of 400: case ${wrong[0]}`)
+
+  const own = 'ab'.repeat(32), named = 'cd'.repeat(32), [parent, header] = cases[1], holder = Buffer.alloc(33, 2)
+  const egg = { born: Buffer.alloc(32), generation: 1, owner: holder, holder, phase: FOENXYZ_PHASE.EGG, fee: 0, laid: t0, reward: 0, stage: 0, traits: parent }
+  const bird = { ...egg, phase: FOENXYZ_PHASE.PHOENIX, price: 0, hatched: t0, advanced: t0 }
+  // what farm_dna gives, and what it asked: a transaction's block, then that block's header
+  const dna = (s, mined = true) => php(`$asked = [];
+    $deps = ['blockOf' => function (string $id) use (&$asked, $in) { $asked[] = $id; return $in['mined'] ? ['blockHeight' => 1, 'time' => 1, 'blockHash' => "block of $id"] : null; },
+      'headerBytes' => function (string $hash) use (&$asked, $in) { $asked[] = $hash; return hex2bin($in['header']); }];
+    $dna = farm_dna($deps, $in['txid'], hex2bin($in['script'])); echo json_encode([$dna, $asked]);`, { mined, header: hex(header), txid: own, script: hex(foenxyzScript(s)) })
+  const is = (got, want) => JSON.stringify(got) === JSON.stringify(want), right = hex(builder.hatchTraits(parent, header))
+  const copy = dna(egg), laid = dna({ ...egg, born: Buffer.from(named, 'hex').reverse() }), hatched = dna(bird), early = dna(egg, false)
+  ok(is(copy, [right, [own, `block of ${own}`]]), `a copied egg's own traits: ${JSON.stringify(copy)}`)
+  ok(is(laid, [right, [named, `block of ${named}`]]), `the own traits of an egg that names its birth: ${JSON.stringify(laid)}`)
+  ok(is(hatched, [null, []]) && is(early, [null, [own]]), `a bird's: ${JSON.stringify(hatched)}; those of an egg not yet in a block: ${JSON.stringify(early)}`)
+}
+
 // Two reads started at once: one reads, the other leaves it to that one
 const both = mkdtempSync(join(tmpdir(), 'farm-both-'))
 try {
@@ -427,6 +468,28 @@ try {
     const birdAsked = waiting.asked().filter((x) => x === birdProof || x === birdWoc).length
     ok(birdAsked === 0, `no read asked for the bird's proof, then or once due (${birdAsked} asked)`)
   } finally { waiting.stop() }
+
+  // An egg whose birth is not yet in a block is drawn, its own traits not known; the read after that block comes gives
+  // them; and once read they stand, though the chain has no answer for that block when the farm is read again
+  const eggShown = V.shown.find((s) => s.what.startsWith('egg')).outpoint, eggIn = (f) => f.find((t) => t.outpoint === eggShown)
+  const eggRow = wanted.find((t) => t.outpoint === eggShown), birthTx = birthOf(eggRow, parseFoenxyzScript(Buffer.from(eggRow.script, 'hex')))
+  const birthBlock = JSON.parse(V.answers[factsOf(birthTx)].text).block_hash, headerKeys = [headerAt(BANANA, birthBlock), headerAt(WOC, birthBlock)]
+  const wocFacts = `GET ${WOC}/tx/hash/${birthTx}`, notInBlock = JSON.stringify({ ...JSON.parse(V.answers[factsOf(birthTx)].text), block_hash: null, block_height: null, block_time: null })
+  chainOf({ ...V.answers, [factsOf(birthTx)]: { status: 200, text: notInBlock } })
+  const born = await siteOn(chainFile)
+  try {
+    const readAt = async (at) => { born.set('now', at); const v = await born.visit(); return { lines: v.lines, dna: eggIn((await born.answer()).farm)?.dna } }
+    const before = await readAt(t0)
+    chainOf(V.answers)
+    const mined = await readAt(t0 + R + 60)
+    const gone = [factsOf(birthTx), wocFacts, ...headerKeys]
+    for (const key of gone) rmSync(join(born.data, 'answers', `${sha(key)}.json`), { force: true })
+    chainOf({ ...V.answers, ...Object.fromEntries(gone.map((key) => [key, { status: 503, text: '{"error":"down"}' }])) })
+    const asked0 = born.asked().length, later = await readAt(t0 + 3 * R)
+    ok(before.lines === shownLines && before.dna === undefined, `an egg not yet in a block: its own traits ${before.dna}, the farm ${before.lines}`)
+    ok(mined.lines === shownLines && mined.dna === await walletDna(V.answers, eggRow), `the read after its block came: its own traits ${mined.dna}`)
+    ok(born.asked().slice(asked0).includes(factsOf(birthTx)) && later.lines === shownLines && later.dna === mined.dna, `the chain without an answer for its block: its own traits ${later.dna}, the farm ${later.lines}`)
+  } finally { born.stop() }
 
   // The first egg's proof while BananaBlocks does not answer: WhatsOnChain's, with the header of the block it names,
   // proves the farm back to it

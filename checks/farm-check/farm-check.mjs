@@ -6,7 +6,7 @@
 // - what wallet-read.mjs, the reading the site is held to, copies from the wallet's app and spend builder is the
 //   wallet's line for line, and does what the wallet's does on the same answers;
 // - the farm shows what the chain showed when the answers were kept, an egg and a bird each proved back to the first
-//   egg, and the page draws each as the wallet reads it;
+//   egg, and the page draws each as the wallet reads it, with its own traits for its DNA scan;
 // - farm.js keeps nothing in the browser: the site remembers the farm.
 //   node farm-check.mjs
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
@@ -143,6 +143,15 @@ const same = (a, b) => JSON.stringify(a, (k, v) => (v instanceof Uint8Array ? [.
 ok(drawn.length === rows.length && drawn.every((d, i) => d.txId === rows[i].txId && d.outputIndex === rows[i].outputIndex && d.lockHex === rows[i].lockHex &&
   same(d.state, parseFoenxyzScript(Uint8Array.from(rows[i].lockHex.match(/../g).map((b) => parseInt(b, 16))))) && farm.walkLine(d.walk) === farm.walkLine(rows[i].walk)),
   `the page draws ${drawn.length} of the site's ${answer.length} eggs and birds and 3 that are none, or reads them otherwise than the wallet`)
+
+// Each one's own traits, for its DNA scan: a bird's are its script's, an egg's the ones the site gives; none while the site
+// gives none, or gives what is no egg's traits
+const own = (dna, of = egg) => farm.rowsOf([{ outpoint: `${of.txId}:${of.outputIndex}`, script: of.lockHex, ...(dna === undefined ? {} : { dna }) }])[0].own
+const eggs = '3f40'.repeat(21)
+ok(same(own(eggs), Uint8Array.from({ length: 42 }, (_, i) => 63 + i % 2)) && same(own(undefined, bird), bird.state.traits) && same(own(eggs, bird), bird.state.traits),
+  `an egg's own traits: ${own(eggs)}; a bird's: ${own(undefined, bird)}`)
+const none = [undefined, null, '', eggs.slice(2), `${eggs}3f`, eggs.replace('3f', '7f'), eggs.replace('3f', 'zz'), 63].map((d) => own(d))
+ok(none.every((o) => o == null), `an egg with no traits given, or none that an egg can have, has: ${JSON.stringify(none)}`)
 
 // The browser keeps nothing: the site remembers the farm
 ok(!/localStorage|sessionStorage|indexedDB|caches\./.test(farmText), 'farm.js keeps something in the browser')

@@ -5,7 +5,7 @@
 // again now and then, for at most as long as a read takes.
 // wallet-copy/ holds the wallet's files byte for byte; the lines taken here from the wallet's app are named where they
 // are copied. checks/farm-check pins both to the wallet.
-import { parseFoenxyzScript } from './wallet-copy/src/foenxyz.js'
+import { FOENXYZ_PHASE, parseFoenxyzScript } from './wallet-copy/src/foenxyz.js'
 import { fromHex } from './wallet-copy/impl/js/bytes.mjs'
 
 export const FARM_ADDRESS = '13ppt9MvDx6CqL68wFWE16fDUEcwJL6qEb'
@@ -26,13 +26,16 @@ const farmPhp = () => new URL('farm.php', import.meta.url).href
 const AGAIN_MS = 15000 // while the site reads the chain, how long before the page asks it again
 const AGAIN_TIMES = 16 // and how many times at most: four minutes, as long as a read may take
 
-/** The site's farm as the page draws it: each egg and bird, its state read from its own script, its walk and its life. */
+/** The site's farm as the page draws it: each egg and bird, its state read from its own script, its walk, its life and its
+ * own 42 traits: a bird's in its script, an egg's worked out by the site from its block, null until that is mined. */
 export function rowsOf(farm) {
   return (Array.isArray(farm) ? farm : []).flatMap((t) => {
     const [txId, at] = String(t?.outpoint ?? '').split(':')
     const state = typeof t?.script === 'string' && /^[0-9a-f]+$/.test(t.script) ? parseFoenxyzScript(fromHex(t.script)) : null
     if (!/^[0-9a-f]{64}$/.test(txId) || !/^\d+$/.test(at ?? '') || state == null) return []
-    return [{ txId, outputIndex: Number(at), lockHex: t.script, satoshis: t.satoshis, ...(t.height ? { height: t.height } : {}), state, walk: t.walk ?? null, life: t.life ?? null }]
+    const own = state.phase !== FOENXYZ_PHASE.EGG ? state.traits : /^[0-9a-f]{84}$/.test(t.dna ?? '') ? fromHex(t.dna) : null
+    return [{ txId, outputIndex: Number(at), lockHex: t.script, satoshis: t.satoshis, ...(t.height ? { height: t.height } : {}), state, walk: t.walk ?? null, life: t.life ?? null,
+      own: own?.every((b) => b <= 126) ? own : null }]
   })
 }
 
