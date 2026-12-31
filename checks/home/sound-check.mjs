@@ -28,8 +28,9 @@ const lines = (title) => {
 }
 
 // ---- in the page, ahead of its scripts: its sound drawn into a buffer of so many seconds, a frame at a time, its frames
-// and timers called by the same held clock; what it makes and starts, and when, kept. A worker would keep its own time, so
-// there is none, and the page draws every sound itself
+// and timers called by the same held clock, a timer in the frame after it is set at the soonest, and what they promise done
+// before the clock moves on; what it makes and starts, and when, kept. A worker would keep its own time, so there is none,
+// and the page draws every sound itself
 const HOLD = `window.Worker = undefined; window.__hold = (seconds, fps = 50) => {
   const RATE = 48000, ctx = new OfflineAudioContext(2, seconds * RATE, RATE), { resume, suspend } = OfflineAudioContext.prototype
   const H = { ctx, made: 0, running: false, now: 0, started: [], sides: 0 }, panner = ctx.createStereoPanner.bind(ctx)
@@ -41,7 +42,7 @@ const HOLD = `window.Worker = undefined; window.__hold = (seconds, fps = 50) => 
   let frames = [], timers = [], n = 0, there = null, whole = null
   performance.now = () => H.now
   window.requestAnimationFrame = (f) => frames.push(f)
-  window.setTimeout = (f, ms = 0, ...a) => timers.push([H.now + ms, () => f(...a)])
+  window.setTimeout = (f, ms = 0, ...a) => timers.push([H.now + Math.max(ms, 1), () => f(...a)])
   H.run = async (to, each = () => {}) => {
     if (whole == null) { there = suspend.call(ctx, 0); whole = ctx.startRendering(); await there }
     for (; n < Math.round(to * fps); H.now = 1000 * n / fps) {
@@ -49,6 +50,7 @@ const HOLD = `window.Worker = undefined; window.__hold = (seconds, fps = 50) => 
       for (const [, f] of due) f()
       for (const f of go) f(H.now)
       each(H.now / 1000)
+      for (let i = 0; i < 8; i++) await null
       const t = Math.ceil(++n / fps * RATE / 128) * 128 / RATE
       if (t < seconds) { there = suspend.call(ctx, t); resume.call(ctx); await there }
     }
