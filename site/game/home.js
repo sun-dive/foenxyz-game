@@ -4,8 +4,8 @@
 // its own locking script, as its page draws one (draw.js): a bird grown to its stage on its rock, an egg in its nest in
 // its family's colours. A tap on one walks up to it, and its details are typed out over it: the wallet's facts and its
 // line back to the first egg, then its own menu: its replays (replay.js), from its life as the site followed it back, its
-// DNA scan (scan.js), and a bird's way onto the visitor's own table (ar/). Its sound is sound.js's, from the visitor's
-// first tap.
+// DNA scan (scan.js), and, for a bird with a price, the way to buy it. Its sound is sound.js's, from the visitor's first
+// tap.
 // Over it the real sky (sky.js): the stars and the Milky Way as they stand over the farm at the nearest midnight, the
 // Moon where it is, at its phase, and the planets; a star, planet or the Moon gazed at is named, as in grafverse. The world draws at once; the eggs and birds, and the sky's turn, come from the site's
 // one answer (farm.js). three.js, shapes.js, lowpoly.js and looks.js are the
@@ -340,11 +340,11 @@ const freed = (o) => o.traverse((x) => {
   for (const mt of [x.material].flat()) if (mt != null && !SHARED.has(mt)) mt.dispose()
 })
 // ---- the menu under a tapped egg's or bird's details: its replays, two for a bird, one for an egg, once the site knows
-// its life; its DNA scan, once its own traits are known, and after it the way to all 42 of them (pet/); and for a bird the
-// AR page (ar/), where it stands on the visitor's own table to be filmed. A replay or a scan plays where the egg or bird
-// stands, its lines in its label, the view turned to it; one who drags, walks or zooms while it plays has the view to
-// themselves. A replay ends with the egg or bird as it stands now, the player back where they stood. A scan ends with its
-// strands still round it, until another is tapped ----
+// its life; its DNA scan, once its own traits are known, and after it the way to all 42 of them (pet/); and for a bird with
+// a price, the wallet's page to buy it: AR (ar/) is for a bird of the player's own, from its 3D view (pet/). A replay or a
+// scan plays where the egg or bird stands, its lines in its label, the view turned to it; one who drags, walks or zooms
+// while it plays has the view to themselves. A replay ends with the egg or bird as it stands now, the player back where
+// they stood. A scan ends with its strands still round it, until another is tapped ----
 let replay = null, scan = null // each made when first wanted, once the camera is
 let playing = null // the replay or scan under way, `by` which of the two
 let wound = null // the scan whose strands stand
@@ -358,17 +358,17 @@ function menuOf (it) {
     b.addEventListener('click', (e) => { e.stopPropagation(); playReplay(it, kind) })
     m.append(b)
   }
-  // the pages that show one alone draw it from its script's own fields, carried in the link
-  const script = `#script=${it.r.lockHex.slice(0, 2 * FOENXYZ_FIELDS_BYTES)}`
   const link = (text, href) => { const a = document.createElement('a'); a.href = href; a.textContent = text; m.append(a) }
-  if (it.scanned) link('🧬 All 42 traits', `pet/${script}${it.kind === 'egg' ? `&dna=${toHex(it.r.own)}` : ''}&scanned=1`)
+  // the 3D view draws it from its script's own fields, carried in the link
+  if (it.scanned) link('🧬 All 42 traits', `pet/#script=${it.r.lockHex.slice(0, 2 * FOENXYZ_FIELDS_BYTES)}${it.kind === 'egg' ? `&dna=${toHex(it.r.own)}` : ''}&scanned=1`)
   else if (it.r.own) {
     const b = document.createElement('button')
     b.type = 'button'; b.textContent = '🧬 DNA scan'
     b.addEventListener('click', (e) => { e.stopPropagation(); playScan(it) })
     m.append(b)
   }
-  if (it.kind === 'bird') link('📷 AR', `ar/${script}`)
+  // the wallet's own buy link (fxBuyLink)
+  if (it.r.state.price > 0) link('🛒 Buy it and film it in AR', `https://wallet.foen.xyz/#fx=${it.r.txId}:${it.r.outputIndex}`)
   return m
 }
 function playScan (it) {

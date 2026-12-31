@@ -1,10 +1,10 @@
 // © 2026 sun-dive. Business Source License 1.1 - see LICENSE.
-// foen.xyz/ar: a bird from the farm on the visitor's own table, to play with and to film. The link carries the part of
-// its locking script that says what it is (#script=, in hex), so it is drawn at once, by the genesis egg's drawing code
-// (draw-copy/, run before this), at its own stage. It opens in the camera view: the rear camera's picture, and the bird
-// on a table that the tilt slider fits to the real one. Where the browser has WebXR, True AR stands it on the real one.
-// The bird and its moves are bird.js, its sound sound.js, its clips clip.js. Every button is at the top of the page, away
-// from the phone's own Back.
+// foen.xyz/ar: a player's own bird on their own table, to play with and to film, opened from its 3D view (pet/). The link
+// carries the part of its locking script that says what it is (#script=, in hex), so it is drawn at once, by the genesis
+// egg's drawing code (draw-copy/, run before this), at its own stage. It opens in the camera view: the rear camera's
+// picture, and the bird on a table that the tilt slider fits to the real one. Where the browser has WebXR, True AR stands
+// it on the real one. The bird and its moves are bird.js, its sound sound.js, its clips clip.js. Every button is at the
+// top of the page, away from the phone's own Back.
 import { makeBird } from './bird.js?v=1'
 import { makeClips } from './clip.js?v=2'
 import { makeSound } from './sound.js?v=1'
@@ -13,7 +13,7 @@ const { SLOTS, EGG, TRAITS, fieldsOf, numberOf, looksOf } = FOEN.genesis
 const $ = (id) => document.getElementById(id)
 const say = (t) => { $('line').textContent = t }
 
-// ---- the bird in the link; with none, on to the farm, where they are ----
+// ---- the bird in the link; with none, on to the farm ----
 const fromHex = (h) => Uint8Array.from((h.match(/../g) ?? []).map((b) => parseInt(b, 16))) // the genesis's draw.js
 const token = fieldsOf(fromHex(new URLSearchParams(location.hash.slice(1)).get('script') ?? ''))
 if (token == null || SLOTS.some(([slot, width]) => token[slot].length !== width) || numberOf(token.phase) === EGG) {

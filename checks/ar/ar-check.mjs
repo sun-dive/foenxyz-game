@@ -1,7 +1,8 @@
 // © 2026 sun-dive. Business Source License 1.1 - see LICENSE.
 // The AR page (site/game/ar), driven in headless Chromium by a phone's touch, with a pretend camera and microphone and a
 // pretend AR session. First, offline, that it fetches just the scripts it runs; then five parts, all at once:
-//   doors   the ways in: the farm's own button, no bird in the link, no camera, no microphone, another app's view
+//   doors   the ways in: the button on the 3D view of one's own bird, and none on the farm; no bird in the link, no camera,
+//           no microphone, another app's view
 //   clips   filming: a clip whole, saved by itself, saved again and shared; Back asking first
 //   left    a clip left behind by a page that went, offered on the next visit; an iPhone's way
 //   moves   the bird whole in the view as it comes, its moves, its shadow kept to it
@@ -180,23 +181,28 @@ const SHARES = `window.__shared = []; navigator.canShare = () => true; navigator
 const parts = {
   async doors ({ ok }) {
     const b = await browser('doors')
-    // the farm: a bird tapped, its button pressed
+    // the farm: an egg tapped, and a bird
     await b.go(SITE); await b.until('window.__farm?.items.length', 20000)
     const menu = async (kind) => {
       await b.ev(`(() => { const it = __farm.items.find((i) => i.kind === '${kind}'), s = it.standFrom(__farm.me); Object.assign(__farm.me, s); __farm.walkTo(s.x, s.z, it.look); __farm.choose(it) })()`)
       await b.until(`document.querySelector('.tag:not([hidden]) .menu')`, 12000)
       return b.ev(`[...document.querySelectorAll('.tag:not([hidden]) .menu > *')].map((e) => e.textContent)`)
     }
-    const eggs = await menu('egg'); ok(eggs?.join() === '▶ Burst,🧬 DNA scan', "the farm: an egg's menu has no AR", eggs?.join(' · '))
-    const birds = await menu('bird'); ok(birds?.join() === '▶ Burst and hatch,▶ Hatch to now,🧬 DNA scan,📷 AR', "a bird's menu: its replays, its scan, then 📷 AR", birds?.join(' · '))
+    const eggs = await menu('egg'), birds = await menu('bird')
+    ok(eggs?.join() === '▶ Burst,🧬 DNA scan' && birds?.slice(0, 3).join() === '▶ Burst and hatch,▶ Hatch to now,🧬 DNA scan' && !(await b.ev(`[...document.querySelectorAll('.menu a')].some((a) => a.pathname.startsWith('/ar'))`)),
+      "the farm: no menu leads here, an egg's or a bird's", [eggs, birds].map((m) => m?.join(' · ')).join(' / '))
     const its = await b.ev(`(() => { const it = __farm.items.find((i) => i.kind === 'bird'); return { script: it.r.lockHex, stage: it.stage, traits: JSON.stringify(it.traits) } })()`)
-    await b.press('.menu a'); await b.until('window.__t', 15000)
-    ok((await b.where()) === '/ar/' && (await b.ev('location.hash')) === `#script=${its.script.slice(0, FIELDS)}`, '📷 AR opens the AR page with that bird in the link')
+    // that bird as its owner has it: its 3D view, moved to from an egg of theirs the wallet opened it on; its button pressed
+    const shows = (what) => b.until(`location.pathname === '/pet/' && document.readyState === 'complete' && document.getElementById('what')?.textContent.startsWith('${what}')`, 15000)
+    await b.go(`${SITE}pet/#script=${egg}&script=${its.script.slice(0, FIELDS)}&at=0`); await shows('Egg'); await b.press('after'); await shows('Phoenix')
+    await b.press('ar'); await b.until('window.__t', 15000)
+    ok((await b.where()) === '/ar/' && (await b.ev('location.hash')) === `#script=${its.script.slice(0, FIELDS)}`, "📷 AR on the 3D view of one's own bird opens the AR page with that bird in the link")
     ok((await b.ev('__t.bird.stage')) === its.stage, 'it stands there at its own stage', `stage ${its.stage}`)
     ok((await b.ev(`JSON.stringify({ ...FOEN.genesis.TRAITS, ...FOEN.genesis.looksOf(FOEN.genesis.fieldsOf(Uint8Array.from('${its.script}'.match(/../g), (x) => parseInt(x, 16))).traits) })`)) === its.traits, 'with its own traits')
     ok(await b.until('__t.picture && __t.scene.background === __t.picture && __t.cam.videoWidth > 0'), 'the camera opens by itself, its picture behind the bird')
     ok(await b.says('/^Tap the table to make it walk/'), 'and says what to do', await b.line())
-    await b.back(); ok(await b.until("location.pathname === '/' && window.__farm", 15000), 'Back returns to the farm')
+    await b.back(); const back = await shows('Phoenix'); await b.ev('window.__was = true, location.reload()'); await b.until('!window.__was')
+    ok(back && (await shows('Phoenix')) && (await b.ev('location.hash')).endsWith('&at=1'), 'Back returns to its 3D view, and to that bird even where the page is loaded anew')
     // no bird
     for (const [what, link] of [['no bird', ''], ['an egg', `#script=${egg}`], ['half a bird', `#script=${bird.slice(0, 300)}`], ['nonsense', '#script=zz']]) {
       await b.go(`${SITE}favicon.svg`); await b.until("location.pathname === '/favicon.svg'"); await b.go(`${SITE}ar/${link}`)

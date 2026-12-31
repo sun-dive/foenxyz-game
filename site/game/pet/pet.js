@@ -4,10 +4,11 @@
 //   #script=<a token's locking script, or its fields alone, hex>   once for each egg and bird
 //   &dna=<42 traits, hex>   after an egg's script: the egg's own traits, once its block is mined
 //   &scanned=1              after a script: its DNA has been scanned already, on the farm
-//   &at=<n>                 which of them to open on, from 0
+//   &at=<n>                 which of them to open on, from 0; the wallet adds it for those it holds, and only then
 // An egg's script lists its parent's traits until it hatches; its own are fixed by the block it was mined in. The DNA scan
 // shows those: each trait, the step it took from the parent's, and the chick and the grown bird it hatches into. A bird's
-// traits are in its script, so they are listed at once, and its scan winds them round it.
+// traits are in its script, so they are listed at once, and its scan winds them round it. A bird the wallet holds leads on
+// to the AR page (ar/), where it stands on its owner's own table to be filmed.
 // The token and the night round it are drawn by the genesis's own code (draw-copy/), run before this.
 (function () {
 'use strict'
@@ -49,7 +50,7 @@ function petsOf (hash) {
       if (token == null || token.traits.some((b) => b > 2 * MIDDLE)) continue
       const egg = numberOf(token.phase) === EGG
       pets.push({ egg, generation: numberOf(token.generation), stage: egg ? 0 : clamp(numberOf(token.stage), 0, GROWN),
-        script: token.traits, own: egg ? null : token.traits, scanned: false })
+        hex: v, script: token.traits, own: egg ? null : token.traits, scanned: false })
     }
     if (k === 'scanned' && pets.length > 0) pets.at(-1).scanned = true
     // an egg's own traits: each at most one step from its parent's
@@ -65,6 +66,7 @@ const link = () => { try { return decodeURIComponent(location.hash.slice(1)) } c
 const { renderer, scene, env, camera } = create($('view'))
 const canvas = renderer.domElement
 let pets = [], at = 0
+let held = false // the wallet holds them
 let way = 'now' // an egg: egg, chick or grown; a bird: now or grown
 let shown = null // what stands in the picture: { bird or egg, size, stage, traits }
 let part = null // the part of the bird looked at closely, null for the whole
@@ -283,6 +285,13 @@ function open (n) {
 // ---- the words ----
 const button = (text, go, set = {}) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.onclick = go; Object.assign(b, set); return b }
 const line = (text, name = '') => { const p = document.createElement('p'); p.textContent = text; p.className = name; return p }
+// on to the AR page, the bird as it is; Back from there opens on it again, even where the browser has let go of this page
+function arLink (pet) {
+  const a = document.createElement('a')
+  a.id = 'ar'; a.href = `../ar/#script=${pet.hex}`; a.textContent = '📷 AR'
+  a.onclick = () => history.replaceState(null, '', location.hash.replace(/([#&]at=)\d*/, `$1${at}`))
+  return a
+}
 function tell () {
   const pet = pets[at]
   const b = document.createElement('b'); b.textContent = pet.egg ? 'Egg' : 'Phoenix'
@@ -292,7 +301,8 @@ function tell () {
   const known = pet.own != null && (!pet.egg || (pet.scanned && scan == null))
   const ways = !known ? [] : pet.egg ? [['egg', 'Egg'], ['chick', 'Chick'], ['grown', 'Grown']] : pet.stage < GROWN ? [['now', 'Now'], ['grown', 'Grown']] : []
   $('ways').replaceChildren(...ways.map(([k, text]) => { const w = button(text, () => show(k)); w.setAttribute('aria-pressed', String(way === k)); return w }),
-    ...(pet.scanned && !scan ? [] : [button(scan ? '🧬 Scanning…' : '🧬 DNA scan', startScan, { id: 'scan', disabled: pet.own == null || scan != null })]))
+    ...(pet.scanned && !scan ? [] : [button(scan ? '🧬 Scanning…' : '🧬 DNA scan', startScan, { id: 'scan', disabled: pet.own == null || scan != null })]),
+    ...(held && !pet.egg ? [arLink(pet)] : []))
   $('told').replaceChildren(...(known ? [line('Steps from the first bird, 63 at most each way.' + (pet.egg ? ' ▲▼ the step this egg took from its parent.' : ''))]
     : [line(scan ? 'Reading its DNA…' : pet.own ? 'Its traits are already fixed, by the block it was mined in. Scan it to see them, and the foenxyz it hatches into.'
       : 'Its traits are fixed once its block is mined. Come back then to scan it.', 'say')]))
@@ -419,7 +429,8 @@ function frame (now) {
 }
 
 function start () {
-  pets = petsOf(link())
+  const opens = new URLSearchParams(link()).get('at')
+  pets = petsOf(link()); held = opens != null
   FOEN.scanSound.hush()
   clear()
   listed = null; growing = scan = null
@@ -433,7 +444,7 @@ function start () {
   }
   part = null; way = 'now'
   renderer.setSize(innerWidth, innerHeight)
-  open(clamp(Number(new URLSearchParams(link()).get('at')) || 0, 0, pets.length - 1))
+  open(clamp(Number(opens) || 0, 0, pets.length - 1))
 }
 addEventListener('hashchange', start)
 start()

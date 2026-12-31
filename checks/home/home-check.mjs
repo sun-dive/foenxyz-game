@@ -5,7 +5,8 @@
 // - the drawing code is the genesis egg's own: draw-copy/ holds render/'s files byte for byte, and they are what the
 //   minted drawing page (render/genesis/foenxyz-draw.html) carries;
 // - home.js draws each egg and bird as the genesis's pages do (draw.js, scene.js), and labels it with the wallet's facts;
-// - a tapped egg or bird offers its replays, by their names, and a bird the AR page (checks/ar holds that page);
+// - a tapped egg or bird offers its replays, by their names, and its DNA scan; a bird with a price, the wallet's buy link;
+//   none, the AR page, which is for a bird of the player's own (checks/pet);
 // - no script the page runs keeps anything in the browser: the site remembers the farm.
 //   node home-check.mjs
 import { readFileSync } from 'node:fs'
@@ -95,15 +96,34 @@ for (const piece of ['if (s.phase === FOENXYZ_PHASE.EGG) {', 'title: `Egg · gen
 ok(/f\.lines, walkLine\(it\.r\.walk\)/.test(home), 'a label leaves off the wallet\'s line back to the first egg')
 
 // Under a tapped one's details, once they are typed out: its replays, by their names, a bird's two and an egg's one; its DNA
-// scan, where its own traits are known, and once it is scanned the 3D view's list of them; and a bird's way to the AR page
+// scan, where its own traits are known, and once it is scanned the 3D view's list of them; and a priced bird's way to be bought
 ok(home.includes(`it.kind === 'bird' ? [['burstHatch', 'Burst and hatch'], ['hatchNow', 'Hatch to now']] : [['burst', 'Burst']]`),
   "a bird's replays are not Burst and hatch and Hatch to now, or an egg's not Burst")
 ok(home.includes('it.life = it.r.life ?? null') && /if \(n < it\.total\) return\n\s*const menu = menuOf\(it\)\n/.test(fnText(home, 'function typeOut (') ?? ''),
   'a label offers its menu other than once typed out, or replays another life than the site gives')
-const menu = fnText(home, 'function menuOf (') ?? ''
-ok(menu.includes('for (const [kind, label] of it.life ? kinds : [])'), 'a menu offers replays without the life they replay')
-ok(menu.includes("if (it.scanned) link('🧬 All 42 traits', `pet/${script}") && menu.includes('else if (it.r.own) {'), 'a DNA scan is offered where the traits are not known, or again in place of their list')
-ok(menu.includes('const script = `#script=${it.r.lockHex.slice(0, 2 * FOENXYZ_FIELDS_BYTES)}`') && menu.includes("if (it.kind === 'bird') link('📷 AR', `ar/${script}`)"), 'a bird does not lead to the AR page by the first part of its script, or an egg does')
+// the menu itself, made here for an egg and for birds: each entry's words, and where a link leads
+const plain = (tagName) => ({ tagName, children: [], append (...all) { this.children.push(...all) }, addEventListener () {} })
+const menuOf = new Function('document', 'FOENXYZ_FIELDS_BYTES', 'toHex', `${fnText(home, 'function menuOf (')}\nreturn menuOf`)({ createElement: plain }, 175, (b) => Buffer.from(b).toString('hex'))
+const txId = '5e'.repeat(32), lockHex = 'ab'.repeat(1000), own = new Uint8Array(42).fill(63)
+const menuFor = (kind, state, more = {}) => menuOf({ kind, life: {}, r: { txId, outputIndex: 3, lockHex, state, own }, ...more }).children.map((e) => [e.textContent, e.href])
+const words = (menu) => menu.map(([w]) => w).join(' · '), BUY = '🛒 Buy it and film it in AR'
+const [priced, unpriced, egg] = [menuFor('bird', { price: 21000 }), menuFor('bird', { price: 0 }), menuFor('egg', { fee: 300, reward: 200 })]
+ok(words(priced) === `▶ Burst and hatch · ▶ Hatch to now · 🧬 DNA scan · ${BUY}`, `a bird with a price offers ${words(priced)}`)
+ok(words(unpriced) === '▶ Burst and hatch · ▶ Hatch to now · 🧬 DNA scan', `a bird with no price offers ${words(unpriced)}`)
+ok(words(egg) === '▶ Burst · 🧬 DNA scan', `an egg offers ${words(egg)}`)
+ok(words(menuFor('bird', { price: 0 }, { life: null })) === '🧬 DNA scan', 'a menu offers replays without the life they replay')
+ok(menuOf({ kind: 'egg', life: null, r: { txId, outputIndex: 3, lockHex, state: { fee: 1 }, own: null } }).children.length === 0, 'a DNA scan is offered where the traits are not known')
+const scanned = [menuFor('bird', { price: 21000 }, { scanned: ['▲'] }), menuFor('egg', { fee: 300 }, { scanned: ['▲'] })]
+ok(words(scanned[0]) === `▶ Burst and hatch · ▶ Hatch to now · 🧬 All 42 traits · ${BUY}` && words(scanned[1]) === '▶ Burst · 🧬 All 42 traits', 'once scanned, the scan does not give way to the list of all 42')
+// the link to the 3D view never carries at=, which there means a bird the wallet holds
+ok(scanned[0][2][1] === `pet/#script=${lockHex.slice(0, 350)}&scanned=1` && scanned[1][1][1] === `pet/#script=${lockHex.slice(0, 350)}&dna=${'3f'.repeat(42)}&scanned=1`, "the way to all 42 is not the 3D view with the one's own fields, an egg's traits after them")
+ok([priced, unpriced, egg, ...scanned].flat().every(([, href]) => href == null || !/(^|\/)ar\//.test(href)), 'a menu on the farm leads to the AR page')
+// the buy link: the one the wallet gives a seller to share, read back by the wallet as that bird
+const walletAt = { origin: 'https://wallet.foen.xyz', hash: '' }
+const { fxBuyLink, fxLinkInHash } = new Function('location', 'APP_BASE', `${line(app, 'const fxBuyLink = ')}\n${fnText(app, 'const fxLinkInHash = ')}\nreturn { fxBuyLink, fxLinkInHash }`)(walletAt, '/')
+const buy = priced.at(-1)[1] ?? ''
+walletAt.hash = buy.slice(buy.indexOf('#'))
+ok(buy === fxBuyLink({ txId, outputIndex: 3 }) && fxLinkInHash() === `${txId}:3`, `the link to buy a bird is ${buy}, not the wallet's own`)
 
 // The browser keeps nothing: no script the page runs stores anything in it
 for (const f of reached.keys()) ok(!/localStorage|sessionStorage|indexedDB|caches\./.test(readFileSync(f, 'utf8')), `${relative(GAME, f)} keeps something in the browser`)

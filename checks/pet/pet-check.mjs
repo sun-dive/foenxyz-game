@@ -4,9 +4,10 @@
 //   traits  a hatch as the chain recorded it: the egg's DNA scan shows the 42 traits of the bird it became, each arrow the
 //           step from its parent; that bird, opened by its own script, shows the same, and its scan winds them round it
 //   links   what opens it: the wallet's 3D view button; an egg not yet mined; one scanned on the farm; links that are no
-//           foenxyz, or no such DNA
+//           foenxyz, or no such DNA. And the way on to the AR page: from a bird the wallet holds, and from no other
 //   framing birds at the ends of every trait, at three ages, whole in what the words leave free of a phone held upright, a
-//           phone sideways and a desktop, their strands too once scanned; and each trait's row goes to the part it shows on
+//           phone sideways and a desktop, their strands too once scanned; and each trait's row goes to the part it shows on.
+//           Its buttons on one line, on phones of every size
 //   sound   the DNA scan's sound: none before it, the same at every scan, another copy's another, never past full scale
 // usage: node pet-check.mjs [part ...]      all four, or those named. Needs chromium.
 import { spawn } from 'node:child_process'
@@ -112,7 +113,7 @@ async function browser (name, [width, height, phone = true] = [412, 839], before
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone })
   if (before) await send('Page.addScriptToEvaluateOnNewDocument', { source: before })
   return {
-    ev, until, errors,
+    ev, until, errors, size: (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true }),
     open: async (link, way = '') => {
       await send('Page.navigate', { url: 'about:blank' }); await until("location.href === 'about:blank'")
       await send('Page.navigate', { url: `${SITE}${way}/pet/#${link}` }); await until("window.__t && document.readyState === 'complete'")
@@ -122,7 +123,8 @@ async function browser (name, [width, height, phone = true] = [412, 839], before
     still: () => until('!__t.busy'),
     // each trait's row: its byte, its steps from the first bird's, its arrow, its name
     rows: () => ev(`[...document.querySelectorAll('.trait')].map((r) => [+r.dataset.k, Number(r.querySelector('.steps').textContent.replace('−', '-').replace(/[^-\\d]/g, '')), /▲/.test(r.textContent) ? 1 : /▼/.test(r.textContent) ? -1 : 0, r.firstChild.textContent])`),
-    says: () => ev(`({ what: document.getElementById('what').textContent, ways: [...document.querySelectorAll('#ways button')].map((b) => b.textContent + (b.disabled ? ' (off)' : '')).join(' · '),
+    says: () => ev(`({ what: document.getElementById('what').textContent, ways: [...document.querySelectorAll('#ways > *')].map((b) => b.textContent + (b.disabled ? ' (off)' : '')).join(' · '),
+      ar: document.getElementById('ar')?.getAttribute('href') ?? null,
       told: document.getElementById('told').textContent, rows: document.querySelectorAll('.trait').length, which: document.getElementById('others').hidden ? '' : document.getElementById('which').textContent })`),
     close: async () => { ws.close(); const gone = new Promise((r) => chrome.once('exit', r)); chrome.kill(); await gone },
   }
@@ -179,17 +181,31 @@ const PARTS = {
     // the wallet's 3D view button: its own code, given three tokens, one of them an egg whose block it has read, one an egg not yet mined
     const app = readFileSync(join(WALLET, 'src/app.js'), 'utf8'), from = app.indexOf('const FX_PET = '), code = app.slice(from, app.indexOf('\n}\n', app.indexOf('function fxPetUrl(', from)) + 2)
     const held = [[hex(hatch.bird), 'a'], [hex(hatch.egg), 'b'], [hex(hatch.egg), 'c']].map(([lockHex, id]) => ({ txId: id.repeat(64), outputIndex: 0, lockHex }))
-    const link = new Function('FOENXYZ_PHASE', 'FOENXYZ_FIELDS_BYTES', 'fxState', 'fxDna', 'fxBirthTxId', 'fxOutpoint', 'fxGroups', 'fxBirds', `${code}\nreturn fxPetUrl`)(FOENXYZ_PHASE, FOENXYZ_FIELDS_BYTES,
-      (t) => tokenAt(bytes(t.lockHex)), new Map([[held[1].txId, dna]]), (t) => t.txId, (t) => `${t.txId}:${t.outputIndex}`, (birds) => new Map(birds.map((t) => [t.txId, [t]])), held)
+    const linkFrom = (holds) => new Function('FOENXYZ_PHASE', 'FOENXYZ_FIELDS_BYTES', 'fxState', 'fxDna', 'fxBirthTxId', 'fxOutpoint', 'fxGroups', 'fxBirds', `${code}\nreturn fxPetUrl`)(FOENXYZ_PHASE, FOENXYZ_FIELDS_BYTES,
+      (t) => tokenAt(bytes(t.lockHex)), new Map([[held[1].txId, dna]]), (t) => t.txId, (t) => `${t.txId}:${t.outputIndex}`, (birds) => new Map(birds.map((t) => [t.txId, [t]])), holds)
+    const link = linkFrom(held)
     const opens = async (t) => { const u = new URL(link(t)); await b.open(u.hash.slice(1), '/quick'); return { at: u.origin + u.pathname, ...await b.says() } }
     const e = await opens(held[1])
     ok(e.at === 'https://foen.xyz/pet/' && e.what === 'Egg · generation 1'.replace(' · ', '') && e.which === '2 of 2' && e.ways === '🧬 DNA scan', "the wallet's 3D view of an egg: that egg, its scan ready, and the player's others beside it", `${e.what}, ${e.which}`)
-    const p = await opens(held[0]); ok(/^Phoenix/.test(p.what) && p.which === '1 of 2' && p.rows === 42 && /DNA scan$/.test(p.ways), 'of a bird: that bird, its 42 traits at once, its scan ready', `${p.what}, ${p.which}`)
+    const p = await opens(held[0]); ok(/^Phoenix/.test(p.what) && p.which === '1 of 2' && p.rows === 42 && p.ways === 'Now · Grown · 🧬 DNA scan · 📷 AR', 'of a bird: that bird, its 42 traits at once, its scan ready, and the way to the AR page', `${p.what}, ${p.which}, ${p.ways}`)
+    // the way to the AR page takes the bird as it is, whatever the page shows of it, and goes where the bird does
+    const ways = async (press) => { await b.press(press); await b.still(); const { ways, ar } = await b.says(); return { ways, ar } }, HERE_AR = `../ar/#script=${bird}`
+    const [aged, wound, on, home] = [await ways('Grown'), await ways('DNA scan'), await ways('›'), await ways('‹')]
+    ok([p, aged, wound, home].every((s) => s.ar === HERE_AR) && home.ways === 'Now · Grown · 📷 AR', 'it takes that bird at its own stage: shown grown, scanned, or come back to', home.ways)
+    ok(on.ar === null && e.ar === null && !/AR/.test(on.ways), "none from the player's egg beside it", on.ways)
+    // one seen in the wallet by its buy link: the wallet's button again, for a bird it does not hold
+    const [other, seller] = [linkFrom([])(held[0]), linkFrom([held[1]])(held[0])]
+    await b.open(new URL(other).hash.slice(1), '/quick'); const seen = await b.says()
+    ok(other === seller && seen.rows === 42 && seen.ar === null && seen.ways === 'Now · Grown · 🧬 DNA scan', 'none from a bird the wallet does not hold, opened from its buy link', seen.ways)
+    await b.open(`script=${bred(bird.slice(AT), 21)}&at=0`, '/quick'); const old = await b.says()
+    ok(old.ways === '🧬 DNA scan · 📷 AR' && old.ar === `../ar/#script=${bred(bird.slice(AT), 21)}`, 'a fully grown one, with no other age to show, has it too', old.ways)
+    await b.ev(`location.hash = 'script=${bird}'`); await b.until("document.querySelectorAll('#ways > *').length === 3"); const next = await b.says()
+    ok(next.ways === 'Now · Grown · 🧬 DNA scan' && next.ar === null, 'and one opened over it that the wallet does not hold has none', next.ways)
     const soon = await opens(held[2]); ok(/^Egg/.test(soon.what) && soon.which === '3 of 3' && soon.ways === '🧬 DNA scan (off)' && /fixed once its block is mined/.test(soon.told), 'of an egg not yet mined: the scan off, and why', soon.told)
     // the farm's link, to one scanned there
     const there = async (hash) => { await b.open(hash, '/quick'); return { ...await b.says(), strands: await b.ev('!!__t.shown.strands') } }
     const [eggThere, birdThere, early] = [await there(`script=${egg}&dna=${dna}&scanned=1`), await there(`script=${bird}&scanned=1`), await there(`script=${egg}&scanned=1`)]
-    ok(eggThere.rows === 42 && eggThere.strands && eggThere.ways === 'Egg · Chick · Grown' && birdThere.rows === 42 && birdThere.strands && birdThere.ways === 'Now · Grown', "one scanned on the farm: its 42 traits and its strands at once, no scan asked for again")
+    ok(eggThere.rows === 42 && eggThere.strands && eggThere.ways === 'Egg · Chick · Grown' && birdThere.rows === 42 && birdThere.strands && birdThere.ways === 'Now · Grown', "one scanned on the farm: its 42 traits and its strands at once, no scan asked for again, and no way to the AR page")
     ok(early.rows === 0 && !early.strands && early.ways === '🧬 DNA scan (off)', 'said to be scanned, its traits not known: not taken')
     const none = async (what, hash) => { await b.open(hash, '/quick'); const s = await b.says(); ok(s.what === '' && s.rows === 0 && /from your own wallet/.test(s.told), `${what}: no egg or bird, and the way to the wallet`) }
     await none('no link', ''); await none('a link that is no foenxyz', 'script=zz&dna=12'); await none('a trait past its end', `script=${bred(two(127) + every(63).slice(2), 3)}`)
@@ -234,6 +250,20 @@ const PARTS = {
       ok(b.errors.length === 0, `${name}: no error`, b.errors.join(' | '))
       await b.close()
     }))
+    // the buttons of a bird the wallet holds, before its scan, during it and after it: how many lines they take, the least
+    // room between two and beside a word in its button, how far the last, 📷 AR in gold, ends from the row's own end, and
+    // how far off level their words are
+    const ROW = `(() => { const row = document.getElementById('ways'), box = (e) => e.getBoundingClientRect(), all = [...row.children], word = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect() }
+      return { n: all.length, lines: new Set(all.map((e) => Math.round(box(e).top))).size, tall: Math.min(...all.map((e) => box(e).height)), between: Math.min(...all.slice(1).map((e, i) => box(e).left - box(all[i]).right)),
+        beside: Math.min(...all.flatMap((e) => [word(e).left - box(e).left, box(e).right - word(e).right])), end: Math.abs(box(row).right - box(all.at(-1)).right), last: all.at(-1).id + ' ' + getComputedStyle(all.at(-1)).backgroundColor, level: Math.max(...all.map((e) => word(e).bottom)) - Math.min(...all.map((e) => word(e).bottom)) } })()`
+    const b = await browser('row'), SCREENS = [[344, 740], [360, 640], [390, 844], [412, 839], [440, 956], [667, 375], [839, 412], [1180, 746]], seen = SCREENS.map(() => [])
+    const measure = async () => { for (const [i, screen] of SCREENS.entries()) { await b.size(...screen); await b.until(`innerWidth === ${screen[0]}`); seen[i].push(await b.ev(ROW)) } }
+    await b.open(`script=${bird}&at=0`); await b.still(); await measure()
+    await b.press('DNA scan'); await measure(); const running = (await b.says()).ways
+    await b.until("!document.getElementById('scan')"); await measure()
+    const bad = seen.map((at, i) => [SCREENS[i].join('×'), at]).filter(([, at]) => at.map((r) => r.n).join() !== '4,4,3' || at.some((r) => r.lines !== 1 || r.tall !== 42 || r.between < 7.9 || r.beside < 8.9 || r.end > 0.6 || r.level > 0.1 || r.last !== 'ar rgb(243, 199, 106)'))
+    ok(/Scanning/.test(running) && bad.length === 0, "a bird's four buttons on one line, on phones from 344 wide, upright and sideways, and an iPad: before its scan, during it and after", bad.map(([s, at]) => `${s} ${JSON.stringify(at)}`).join('; ') || running)
+    ok(b.errors.length === 0, 'the row: no error', b.errors.join(' | ')); await b.close()
     print()
   },
 

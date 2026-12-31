@@ -8,11 +8,12 @@ This repository holds the game's code: the farm you walk round on foen.xyz, and 
 ## What is here
 
 - `site/game`: the farm page. It draws each egg and phoenix from its own locking script, with the drawing code the
-  genesis egg carries. Tap one to replay its life or scan its DNA.
-- `site/game/ar`: the AR page. A phoenix from the farm stands on your own table, seen through your phone's camera, to
-  play with and to film.
+  genesis egg carries. Tap one to replay its life, scan its DNA, or buy it if it has a price.
 - `site/game/pet`: one egg or phoenix in 3D with its 42 traits: your own, opened from your wallet, or one you scanned on
-  the farm. An egg's DNA scan shows the traits it already has, before it hatches.
+  the farm. An egg's DNA scan shows the traits it already has, before it hatches. Your own phoenix goes on from here to
+  the AR page.
+- `site/game/ar`: the AR page. Your phoenix stands on your own table, seen through your phone's camera, to play with and
+  to film.
 - `site/farm-server`: the farm's server. It reads the chain and walks each egg and phoenix back to the very first egg.
 - `render/`: the drawing code, and the genesis's files as minted: the page that draws every egg and phoenix, the rules,
   the 42 traits and the covenant in BASIC.

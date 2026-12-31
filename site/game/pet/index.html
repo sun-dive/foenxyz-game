@@ -14,7 +14,7 @@
 <script defer src="../draw-copy/looks.js"></script>
 <script defer src="../draw-copy/scene.js"></script>
 <script defer src="sound.js?v=2"></script>
-<script defer src="pet.js?v=2"></script>
+<script defer src="pet.js?v=3"></script>
 <style>
   [hidden] { display: none !important; }
   * { box-sizing: border-box; }
@@ -22,11 +22,11 @@
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   #view { position: fixed; inset: 0; }
   #view canvas { display: block; }
-  button { font: 600 14px/1.2 system-ui, sans-serif; border: 0; border-radius: 10px; background: #1d2440e6; color: #fff; cursor: pointer; }
+  button, #ar { font: 600 14px/1.2 system-ui, sans-serif; border: 0; border-radius: 10px; background: #1d2440e6; color: #fff; cursor: pointer; }
   button:disabled { cursor: default; opacity: 0.55; }
 
   /* over the picture, at its top: what it is, which of the player's it is, and the ways to see it */
-  #top { position: fixed; left: 0; right: 0; top: 0; pointer-events: none; background: linear-gradient(#000c, #0007 65%, #0000);
+  #top { position: fixed; left: 0; right: 0; top: 0; container-type: inline-size; pointer-events: none; background: linear-gradient(#000c, #0007 65%, #0000);
     padding: calc(12px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 18px calc(16px + env(safe-area-inset-left, 0px)); }
   #top a, #top button { pointer-events: auto; }
   .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
@@ -36,9 +36,12 @@
   #what { margin: 4px 0 10px; font-size: 15px; font-weight: 400; text-shadow: 0 1px 3px #000; }
   #what b { font-size: 19px; margin-right: 6px; }
   #ways { display: flex; flex-wrap: wrap; gap: 8px; }
-  #ways button { height: 42px; padding: 0 16px; }
-  #ways button[aria-pressed="true"], #scan { background: #f3c76a; color: #1b1206; }
+  #ways > * { height: 42px; padding: 0 16px; }
+  #ways button[aria-pressed="true"], #scan, #ar { background: #f3c76a; color: #1b1206; }
   #scan:not(:first-child) { margin-left: 14px; }
+  #ar { display: flex; align-items: center; margin-left: auto; text-decoration: none; } /* at the row's other end */
+  /* narrower where the row is short, as on a phone held upright, so that all of them stay on one line */
+  @container (max-width: 400px) { #ways > * { padding: 0 9px; } #scan:not(:first-child) { margin-left: 0; } }
 
   /* its traits: under the picture on a phone held upright, beside it where there is room. No row can be tapped in the
      strip at the screen's very bottom, where a phone keeps its own Back */
