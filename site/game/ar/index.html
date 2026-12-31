@@ -21,7 +21,7 @@
 <script defer src="../draw-copy/shapes.js"></script>
 <script defer src="../draw-copy/lowpoly.js"></script>
 <script defer src="../draw-copy/looks.js"></script>
-<link rel="modulepreload" href="ar.js?v=2">
+<link rel="modulepreload" href="ar.js?v=3">
 <link rel="modulepreload" href="bird.js?v=1">
 <link rel="modulepreload" href="clip.js?v=2">
 <link rel="modulepreload" href="sound.js?v=1">
@@ -52,11 +52,12 @@
   .moves button { flex-basis: 0; }
   button i { font: 20px/24px system-ui, sans-serif; height: 24px; }
   button:disabled { opacity: 0.4; }
-  /* a record button's dot, and its square while it records; a save button's arrow */
+  /* a record button's dot, and its square while it records; a save button's arrow; the cross that leaves AR */
   #rec { background: #b3261e; }
   #rec i { width: 18px; height: 18px; margin: 3px 0; border-radius: 9px; background: #fff; }
   #rec.on i { border-radius: 3px; }
   #save i { width: 9px; height: 15px; margin: 4px 0 5px; background: currentColor; clip-path: polygon(24% 0, 76% 0, 76% 69%, 100% 69%, 50% 100%, 0 69%, 24% 69%); }
+  .in-ar #ar i { width: 16px; height: 16px; margin: 4px 0; background: currentColor; clip-path: polygon(16% 0, 50% 34%, 84% 0, 100% 16%, 66% 50%, 100% 84%, 84% 100%, 50% 66%, 16% 100%, 0 84%, 34% 50%, 0 16%); }
   #ar, #open, #save, #share { background: #f3c76a; color: #1b1206; }
   #stay { font-size: 15px; padding: 11px 18px; }
   label { display: flex; align-items: center; justify-content: flex-end; gap: 8px; line-height: 24px; }
@@ -97,6 +98,6 @@
     <button id="stay" type="button">Stay</button>
   </div>
 </div>
-<script type="module" src="ar.js?v=2"></script>
+<script type="module" src="ar.js?v=3"></script>
 </body>
 </html>

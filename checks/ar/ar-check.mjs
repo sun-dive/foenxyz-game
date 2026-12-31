@@ -425,7 +425,7 @@ const parts = {
           getPose () { if (!__finger) return null; const m = new THREE.Object3D(); m.up.set(0, 1, 0); const eye = new THREE.Matrix4().lookAt(new THREE.Vector3(), new THREE.Vector3(...__finger), m.up); return { transform: { matrix: eye.elements } } } }
         let over = false
         Object.assign(s, { enabledFeatures: ['hit-test', 'dom-overlay', ...(window.__blind ? [] : ['camera-access'])], renderState: {}, inputSources: [], environmentBlendMode: 'alpha-blend',
-          requestReferenceSpace: async () => { if (window.__broken) throw new Error('no space, for the check'); return {} }, requestHitTestSource: async () => ({}), updateRenderState () {},
+          requestReferenceSpace: async () => { if (window.__broken) throw new Error('no space, for the check'); return {} }, requestHitTestSource: () => new Promise((ok) => { if (window.__stuck) window.__late = () => ok({}); else ok({}) }), updateRenderState () {},
           requestAnimationFrame: (cb) => requestAnimationFrame((t) => { if (!over) cb(t, frame) }), cancelAnimationFrame: (i) => cancelAnimationFrame(i),
           end: async () => { over = true; s.dispatchEvent(new Event('end')) } })
         window.__tap = () => s.dispatchEvent(Object.assign(new Event('select'), { frame, inputSource: { targetRaySpace: {} } }))
@@ -445,10 +445,10 @@ const parts = {
     const asked = await b.ev('__asked')
     ok(asked.length === 1 && asked[0].camera === 'closed' && asked[0].active, "into AR: asked for once, on the tap, the page's own camera closed first", JSON.stringify(asked[0]))
     ok((await b.ev('__made.join()')) === 'XRWebGLLayer', 'three.js draws it in the older layer, the one every browser with AR has', await b.ev('__made.join()'))
-    ok((await b.word('ar')) === 'Camera view' && (await b.word('rec')) === 'Record' && (await b.ev("['tilting', 'open'].every((e) => !document.getElementById(e).offsetParent) && !document.querySelector('.mark').offsetParent")), 'there the button leads back, and what AR has no use for is gone')
+    ok((await b.word('ar')) === 'Exit AR' && (await b.word('rec')) === 'Record' && (await b.ev("['tilting', 'open'].every((e) => !document.getElementById(e).offsetParent) && !document.querySelector('.mark').offsetParent")), 'there the button is ✕ Exit AR, and what AR has no use for is gone')
     ok((await b.ev('__t.scene.background')) === null && (await b.ev(lens)) === 'closed', "nothing of the page's own is drawn over the phone's camera")
     ok((await b.ev('!__t.it.visible')) && /Looking for the table/.test(await b.line()), 'the bird is out of sight till the table is found', await b.line())
-    await b.ev('__t.ar.since -= 9000'); ok(await b.says('/No table found yet\\. .*tap 📷 Camera view/'), 'no table for 8 seconds: it says what to do', await b.line())
+    await b.ev('__t.ar.since -= 9000'); ok(await b.says('/No table found yet\\. .*tap Exit AR/'), 'no table for 8 seconds: it says what to do', await b.line())
     await point([0.2, -0.5, -0.8])
     ok((await b.ev('__t.it.visible')) && near(await place(), [0.2, -0.5, -0.8]) && near(await scale(), 0.1) && (await b.ev('__t.table.position.y')) === -0.5 && /Tap to set it down here/.test(await b.line()), 'found, it stands where the phone points, a real size', await b.line())
     await point([0.1, -0.5, -0.75]); ok(near(await place(), [0.1, -0.5, -0.75]), 'and follows it')
@@ -487,9 +487,9 @@ const parts = {
     ok(Math.abs(drawn.bar - (20 / 203 * 2031 - 55.5)) < 8, 'cut to its shape, not squeezed into it', `the white bar ends at ${drawn.bar}, for ${(20 / 203 * 2031 - 55.5).toFixed(0)}`)
     ok(near(drawn.box, drawn.should, 0.005), 'and the bird where the phone sees it', `${drawn.box.map((v) => v.toFixed(3)).join(' ')}, for ${drawn.should.map((v) => v.toFixed(3)).join(' ')}`)
     await b.press('rec')
-    ok((await b.says('/Clip ready\\. It saves to Downloads when you leave AR/')) && b.saved().length === 0 && (await b.pair()) === '' && (await b.ev('__t.clips.unsaved')), 'it waits there, with no Save or Share: a phone asks nothing over AR', await b.line())
+    ok((await b.says('/Clip ready\\. It saves to Downloads when you exit AR/')) && b.saved().length === 0 && (await b.pair()) === '' && (await b.ev('__t.clips.unsaved')), 'it waits there, with no Save or Share: a phone asks nothing over AR', await b.line())
     // and out again
-    await b.press('ar'); const [name] = await b.savedUntil(1), film = probe(join(b.downloads, name ?? 'none'))
+    await b.press('ar'); ok(await b.until('!__t.session', 3000), 'Exit AR leaves it'); const [name] = await b.savedUntil(1), film = probe(join(b.downloads, name ?? 'none'))
     ok(NAME.test(name ?? '') && film.picture?.width === 1080 && film.picture?.height === 1920 && film.sound != null, 'out of AR, the clip saves itself', name)
     ok((await b.says('/^Saved to Downloads/')) && (await b.pair()) === 'Save · Share', 'and has both its buttons', (await b.line()).replace('\n', ' '))
     ok((await outOfAR()) && (await b.ev('__t.cam.videoWidth > 0')), "the page's camera is open again, behind the bird")
@@ -512,8 +512,14 @@ const parts = {
     await intoAR(); await b.press('rec'); await b.until('__t.clips.recording && __t.clips.seconds > 1.2'); await b.ev('__t.session.end(), 1')
     ok((await b.savedUntil(2)).length === 2 && (await outOfAR()), 'AR left while it films ends the clip and saves it')
     await b.ev('__blind = true'); await intoAR(); await point([0, -0.5, -0.8]); await tap()
-    ok((await b.ev("document.getElementById('rec').disabled")) && /To film it, tap 📷 Camera view/.test(await b.line()), 'a phone that gives AR no camera frames: Record is off, and it says where to film', await b.line())
+    ok((await b.ev("document.getElementById('rec').disabled")) && /To film it, tap Exit AR/.test(await b.line()), 'a phone that gives AR no camera frames: Record is off, and it says where to film', await b.line())
     await b.press('ar'); await outOfAR(); ok(await b.ev("!document.getElementById('rec').disabled"), 'and there it is on again')
+    // AR hides the phone's own Back, so its button must lead out from the start, even when nothing more comes of it
+    await b.ev('__blind = false, __stuck = true'); await b.press('ar'); await b.until('__t.session', 3000); await sleep(100)
+    ok((await b.word('ar')) === 'Exit AR' && (await b.ev("!__t.ar && !document.getElementById('ar').disabled")), 'AR stuck as it starts: ✕ Exit AR is there, and not greyed out')
+    await b.press('ar'); ok((await outOfAR()) && (await b.word('ar')) === 'True AR' && (await b.ev("!document.getElementById('ar').disabled && __t.it.visible")), 'and leads back to the camera view, where AR can be tried again')
+    await b.ev('__late(), 1'); await sleep(100); ok(await b.ev('!__t.ar && __t.it.visible'), 'what comes of it after that is let be')
+    await b.ev('__stuck = false'); ok((await intoAR()) && (await b.press('ar')) && (await outOfAR()), 'and it then starts')
     for (const [what, flag] of [['refused', '__refuse'], ['broken', '__broken']]) {
       await b.ev(`__blind = false, ${flag} = true`); await b.press('ar')
       ok((await b.says('/True AR didn’t start here/')) && (await outOfAR()) && (await b.ev("!document.getElementById('ar').disabled && __t.it.visible && !__t.clips.unsaved")), `AR ${what}: it says so, and the camera view is back`, await b.line())

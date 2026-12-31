@@ -217,7 +217,7 @@ addEventListener('click', () => sound.wake(), true)
 const clips = makeClips({ sound, changed (saved) {
   buttons()
   if (saved.length) say(`Saved to Downloads:\n${saved.join('\n')}`)
-  else if (session && clips.unsaved && !clips.recording) say('Clip ready. It saves to Downloads when you leave AR.')
+  else if (session && clips.unsaved && !clips.recording) say('Clip ready. It saves to Downloads when you exit AR.')
 } })
 // a button's sign and its word
 const face = (b, sign, word) => { $(b).firstChild.textContent = sign; $(b).lastChild.textContent = word }
@@ -232,8 +232,8 @@ function buttons () {
   if (sound.on) face('mute', '🔇', 'Mute camera'); else face('mute', '🎤', 'Unmute')
   $('save').hidden = !save; $('share').hidden = !share
   face('save', '', last ? 'Save last clip' : 'Save')
-  $('ar').hidden = !arHere; $('ar').disabled = entering
-  if (session) face('ar', '📷', 'Camera view'); else face('ar', '🌐', 'True AR')
+  $('ar').hidden = !arHere; $('ar').disabled = entering && !session
+  if (session) face('ar', '', 'Exit AR'); else face('ar', '🌐', 'True AR')
   $('open').hidden = session != null || entering || opening || noCamera || live()
 }
 $('left').onclick = () => { asItCame = false; bird.turnBy(Math.PI / 3) }
@@ -288,19 +288,21 @@ navigator.xr?.isSessionSupported?.('immersive-ar').then((ok) => { arHere = ok; b
 // only the buttons and sliders keep a tap from reaching the table
 for (const el of document.querySelectorAll('#top button, #top label, #leave')) el.addEventListener('beforexrselect', (e) => e.preventDefault())
 
+// AR fills the screen and hides the phone's own Back, so its button is the way out: ready as soon as there is a session
 async function startAR () {
   entering = true
   stopClip(); clips.hold(true); closeCamera(); buttons()
   try {
-    session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access'], domOverlay: { root: $('ui') } })
-    session.addEventListener('end', () => setTimeout(leftAR)) // once three.js has put its own things back
-    session.addEventListener('select', arTap)
+    const mine = session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access'], domOverlay: { root: $('ui') } })
+    buttons()
+    mine.addEventListener('end', () => setTimeout(leftAR)) // once three.js has put its own things back
+    mine.addEventListener('select', arTap)
     renderer.xr.enabled = true
     renderer.xr.setReferenceSpaceType('local')
-    await renderer.xr.setSession(session)
+    await renderer.xr.setSession(mine)
     scene.background = null
-    const viewer = await session.requestReferenceSpace('viewer')
-    enterAR(await session.requestHitTestSource({ space: viewer }), (session.enabledFeatures ?? ['camera-access']).includes('camera-access'))
+    const viewer = await mine.requestReferenceSpace('viewer'), source = await mine.requestHitTestSource({ space: viewer })
+    if (session === mine) enterAR(source, (mine.enabledFeatures ?? ['camera-access']).includes('camera-access'))
   } catch {
     if (session) session.end().catch(() => {}); else leftAR()
   } finally { entering = false; buttons() }
@@ -332,11 +334,11 @@ function arTap (e) {
   if (ar?.last == null) return
   if (ar.placed) { bird.walkTo(underFinger(e) ?? ar.last); return }
   ar.placed = true
-  say(ar.films ? 'Tap the table to make it walk there.' : 'Tap the table to make it walk there. To film it, tap 📷 Camera view.')
+  say(ar.films ? 'Tap the table to make it walk there.' : 'Tap the table to make it walk there. To film it, tap Exit AR.')
 }
-// AR over, by the button or the phone's own Back: all as it was before it, and the page's camera open again
+// AR over, by its button or by the phone: all as it was before it, and the page's camera open again
 function leftAR () {
-  session = null
+  session = null; entering = false
   clips.stop()
   renderer.xr.enabled = false
   say(ar ? TIP : 'True AR didn’t start here. You can film it in this view.')
@@ -400,7 +402,7 @@ renderer.setAnimationLoop((time, frame) => {
     if (hit) { const p = hit.transform.position; arAt(new THREE.Vector3(p.x, p.y, p.z)) }
     else if (!ar.found && ar.since != null && now - ar.since > 8000) {
       ar.since = null
-      say('No table found yet. Keep moving the phone slowly over it, or tap 📷 Camera view.')
+      say('No table found yet. Keep moving the phone slowly over it, or tap Exit AR.')
     }
   }
   bird.update(dt)
