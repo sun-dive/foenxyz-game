@@ -40,6 +40,7 @@ node checks/farm-check/walk-pin.mjs          the farm's walk, held to the wallet
 node checks/farm-check/stream-check.mjs      the farm's requests
 node checks/farm-check/site-check.mjs        the farm's site, run by php -S on recorded answers
 node checks/home/home-check.mjs              the farm page
+node checks/home/sound-check.mjs             the farm's sound, heard in headless Chromium
 node checks/ar/ar-check.mjs                  the AR page, driven in headless Chromium
 node checks/pet/pet-check.mjs                your own egg or phoenix in 3D, driven in headless Chromium
 node checks/table-check/table-check.mjs out  the table page, filmed; then bash checks/table-check/measure.sh out/A.mp4

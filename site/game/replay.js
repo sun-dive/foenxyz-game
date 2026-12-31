@@ -6,7 +6,8 @@
 // with the time its own state records. The hatch and the burst are the life film's (render/world.html, copied here):
 // the egg shakes, light breaks through its cracks, its facets burst outward and drift up, and the chick stands in the
 // light; a burst is the bird's glow and its light flying out. The view turns to where each part plays, the player
-// stepping back where a grown bird would not fit it. Everything a replay makes is taken away when it ends.
+// stepping back where a grown bird would not fit it. Everything a replay makes is taken away when it ends. Each lists the
+// moments a sound goes with (moments): what, when, to when, in seconds from its start (sound.js).
 export function makeReplays ({ THREE, scene, camera, lowpoly, glow, rng, env, traitsOf }) {
   const R = rng(4242)
   const lin = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)))
@@ -195,6 +196,7 @@ export function makeReplays ({ THREE, scene, camera, lowpoly, glow, rng, env, tr
     fly(o.sparks, o.at, h, 0.6)
     s.light.position.copy(o.at); s.light.intensity = 18 * spike(h)
   }
+  const originMoments = (life) => life.from === 'burst' ? [{ name: 'burst', t: 0, to: BURST }, { name: 'lie', t: ORIGIN }] : [{ name: 'fall', t: 0, to: LAND }]
   const originLine = (life) => life.from === 'burst'
     ? `A phoenix burst, and left this egg · ${day(life.laid)}` : `The first egg fell from the sky · ${day(life.laid)}`
 
@@ -212,6 +214,7 @@ export function makeReplays ({ THREE, scene, camera, lowpoly, glow, rng, env, tr
       s.origin = originKit(s, it, life, at, palette)
       it.egg.visible = false
       s.length = ORIGIN + 1.6
+      s.moments = originMoments(life)
       return s
     }
     it.bird.visible = false
@@ -226,6 +229,10 @@ export function makeReplays ({ THREE, scene, camera, lowpoly, glow, rng, env, tr
       s.HATCH = 2.4; s.STEP = 0.9
       s.length = s.HATCH + 1.4 + s.stages.length * s.STEP + 1.4
     }
+    // each stage a bell, higher as it grows; the one it is at now, the last
+    s.moments = [...(kind === 'burstHatch' ? originMoments(life) : []), { name: 'crack', t: s.HATCH - 2.2, to: s.HATCH }, { name: 'hatch', t: s.HATCH },
+      { name: 'chirp', t: s.HATCH + 0.8, note: 'double' }, ...(kind === 'burstHatch' ? [{ name: 'chirp', t: s.HATCH + 1.6, note: 'cheep' }]
+        : s.stages.map(({ stage }, k) => ({ name: 'grow', t: s.HATCH + 1.4 + k * s.STEP, note: k === s.stages.length - 1 ? -1 : stage >> 1 })))]
     return s
   }
 

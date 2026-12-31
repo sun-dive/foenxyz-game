@@ -4,7 +4,7 @@
 // its own locking script, as its page draws one (draw.js): a bird grown to its stage on its rock, an egg in its nest in
 // its family's colours. A tap on one walks up to it, and its details are typed out over it: the wallet's facts and its
 // line back to the first egg, then its own menu: its replays (replay.js), from its life as the site followed it back, and
-// a bird's way onto the visitor's own table (ar/).
+// a bird's way onto the visitor's own table (ar/). Its sound is sound.js's, from the visitor's first tap.
 // Over it the real sky (sky.js): the stars and the Milky Way as they stand over the farm at the nearest midnight, the
 // Moon where it is, at its phase, and the planets; a star, planet or the Moon gazed at is named, as in grafverse. The world draws at once; the eggs and birds, and the sky's turn, come from the site's
 // one answer (farm.js). three.js, shapes.js, lowpoly.js and looks.js are the
@@ -12,8 +12,9 @@
 // where they are copied; checks/home/home-check.mjs pins them.
 import { readFarm, walkLine } from './farm.js?v=4'
 import { FOENXYZ_FIELDS_BYTES, FOENXYZ_PHASE } from './wallet-copy/src/foenxyz.js'
-import { makeReplays } from './replay.js?v=1'
+import { makeReplays } from './replay.js?v=2'
 import { makeSky } from './sky.js?v=2'
+import { makeSound } from './sound.js?v=1'
 
 const { rng, jitter, glow } = FOEN.shapes, lowpoly = FOEN.lowpoly
 const { EGG, TRAITS, fieldsOf, numberOf, looksOf } = FOEN.genesis
@@ -353,12 +354,14 @@ function playReplay (it, kind) {
   replay ??= makeReplays({ THREE, scene, camera, lowpoly, glow, rng, env, traitsOf: (hex) => ({ ...TRAITS, ...looksOf(fromHex(hex)) }) })
   playing = replay.start(it, kind)
   playing.home = { x: me.x, z: me.z }
+  sound.replay(it, playing.moments)
 }
 // ended: the replay ran its course, so the view turns back to the egg or bird and the player walks back to where they
 // stood, unless they took the view while it played
 function endReplay (ended = false) {
   const it = playing.it, { free, home } = playing
   replay.stop(playing)
+  sound.over()
   playing = null
   delete it.el.dataset.replay
   if (chosen?.it === it) {
@@ -415,7 +418,8 @@ function place (rows) {
     it.life = it.r.life ?? null
     const f = facts(it.r.state), [name, ...rest] = f.title.split(' · ')
     it.lines = [name, rest.join(' · '), ...f.lines, walkLine(it.r.walk)]
-    it.total = it.lines.reduce((a, l) => a + [...l].length + 1, -1)
+    it.text = [...it.lines.join('\n')]
+    it.total = it.text.length
     it.typed = -1
     if (chosen?.it !== it) typeOut(it, -1)
   })
@@ -427,6 +431,13 @@ hint.className = 'hint'
 hint.textContent = touch ? 'Drag to look · tap to walk · double-tap to go back'
   : 'Drag to look · click to walk · arrow keys or WASD · double-click to go back'
 document.body.appendChild(hint)
+
+// ---- the sound: a browser lets a page be heard from its first tap or key; from then on a button turns it off and on. A
+// page the browser kept from before there was a button goes without one ----
+const heard = document.getElementById('sound'), sound = makeSound({ began: () => { if (heard) heard.hidden = false } })
+for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(type, () => sound.wake(), true)
+heard?.addEventListener('click', () => { sound.toggle(); heard.textContent = sound.on ? '🔊' : '🔇'; heard.setAttribute('aria-pressed', String(sound.on)) })
+document.addEventListener('visibilitychange', () => sound.seen(!document.hidden))
 
 // ---- the player: eyes 1.75 above the ground; yaw 0 looks north ----
 const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 700)
@@ -573,7 +584,9 @@ function life (t) {
 function frame (now) {
   const dt = Math.min(0.25, Math.max(0, (now - then) / 1000)), t = now / 1000
   then = now
+  const { x, z } = me
   step(dt)
+  sound.frame(me, Math.hypot(me.x - x, me.z - z), items, t)
   life(t)
   camera.position.set(me.x, me.y, me.z)
   camera.rotation.set(me.pitch, me.yaw, 0)
@@ -584,7 +597,7 @@ function frame (now) {
   // screen; walking away hides them
   if (chosen) {
     const it = chosen.it, d = Math.hypot(it.center.x - me.x, it.center.z - me.z)
-    if (chosen.from == null && walk == null && d < NEAR) chosen.from = now
+    if (chosen.from == null && walk == null && d < NEAR) { chosen.from = now; sound.greet(it) }
     else if (chosen.from != null && d > NEAR + 1) choose(null)
   }
   // a replay under way: its lines in the label, its name over them, and the view on it, until it ends
@@ -608,7 +621,10 @@ function frame (now) {
   }
   if (chosen?.from != null) {
     const it = chosen.it, n = Math.min(it.total, Math.floor((now - chosen.from) / TYPE_MS))
-    if (n !== it.typed && playing?.it !== it) { it.typed = n; typeOut(it, n) }
+    if (n !== it.typed && playing?.it !== it) {
+      for (let k = Math.max(0, it.typed); k < n; k++) sound.typed(it.text[k], (now - chosen.from - (k + 1) * TYPE_MS) / 1000, it)
+      it.typed = n; typeOut(it, n)
+    }
     v3.copy(it.look).project(camera)
     it.el.hidden = !(v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1)
     if (!it.el.hidden) {
