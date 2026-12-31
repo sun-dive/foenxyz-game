@@ -1,12 +1,13 @@
 // © 2026 sun-dive. Business Source License 1.1 - see LICENSE.
 // The AR page (site/game/ar), driven in headless Chromium by a phone's touch, with a pretend camera and microphone and a
-// pretend AR session. First, offline, that it fetches just the scripts it runs; then four parts, all at once:
+// pretend AR session. First, offline, that it fetches just the scripts it runs; then five parts, all at once:
 //   doors   the ways in: the farm's own button, no bird in the link, no camera, no microphone, another app's view
-//   clips   filming: each clip saved by itself, shared, kept if the page goes, Back asking first; an iPhone's way
+//   clips   filming: a clip whole, saved by itself, saved again and shared; Back asking first
+//   left    a clip left behind by a page that went, offered on the next visit; an iPhone's way
 //   moves   the bird whole in the view as it comes, its moves, its shadow kept to it
 //   ar      into AR and out again, by three.js's own code: the layer it draws in, the table, a clip made there
 // The farm is farm.php run by php -S on the answers farm-check/ recorded. Needs chromium, php and ffmpeg.
-// usage: node ar-check.mjs [part ...]      all four, or those named; pictures and clips are kept with KEEP=<folder>
+// usage: node ar-check.mjs [part ...]      all five, or those named; pictures and clips are kept with KEEP=<folder>
 import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -94,13 +95,16 @@ async function browser (name, { before = '', agent = '' } = {}) {
   for (let i = 0; i < 150 && devtools == null; i++) { await sleep(100); const f = join(profile, 'DevToolsActivePort'); if (existsSync(f)) devtools = readFileSync(f, 'utf8').split('\n')[0] }
   const tab = await (await fetch(`http://127.0.0.1:${devtools}/json/new?about:blank`, { method: 'PUT' })).json()
   const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise((r) => { ws.onopen = r })
-  let id = 0; const pending = new Map(), errors = [], dialogs = []
+  let id = 0; const pending = new Map(), errors = [], dialogs = [], downs = [], names = new Map()
   const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })) })
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data)
     if (d.id) { pending.get(d.id)?.(d.result ?? { error: d.error }); pending.delete(d.id) }
     if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text)
     if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') errors.push(d.params.args.map((a) => a.value ?? a.description).join(' '))
+    // each file saved, once it is whole, as [its name, its size]: a second of one name takes the place of the first here
+    if (d.method === 'Browser.downloadWillBegin') names.set(d.params.guid, d.params.suggestedFilename)
+    if (d.method === 'Browser.downloadProgress' && d.params.state === 'completed') downs.push([names.get(d.params.guid), d.params.receivedBytes])
     if (d.method === 'Page.javascriptDialogOpening') { dialogs.push(d.params.type); send('Page.handleJavaScriptDialog', { accept: true }) }
   }
   const ev = async (expression) => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) errors.push(`${expression.slice(0, 80)}: ${r.exceptionDetails.exception?.description}`); return r.result?.value }
@@ -108,7 +112,7 @@ async function browser (name, { before = '', agent = '' } = {}) {
   const screen = ([width, height]) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true })
   for (const m of ['Runtime.enable', 'Page.enable']) await send(m)
   await screen(PHONE); await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
-  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
+  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads, eventsEnabled: true })
   if (agent) await send('Emulation.setUserAgentOverride', { userAgent: agent, platform: /iPhone/.test(agent) ? 'iPhone' : 'Linux armv8l' })
   // a page before any page, so Back has somewhere to go
   await send('Page.navigate', { url: `${SITE}favicon.svg` })
@@ -118,7 +122,7 @@ async function browser (name, { before = '', agent = '' } = {}) {
   const touch = (type, touchPoints) => send('Input.dispatchTouchEvent', { type, touchPoints })
   const tap = async (x, y) => { await touch('touchStart', [{ x, y }]); await touch('touchEnd', []) }
   const b = {
-    ev, until, send, errors, dialogs, downloads, screen, inject, tap,
+    ev, until, send, errors, dialogs, downs, downloads, screen, inject, tap,
     go: async (url) => { await send('Page.navigate', { url }) },
     // the AR page, new each time, with a bird: open, its camera on
     open: async (script, camera = true) => {
@@ -140,9 +144,15 @@ async function browser (name, { before = '', agent = '' } = {}) {
     line: () => ev("document.getElementById('line').textContent"),
     says: (re, ms) => until(`${re}.test(document.getElementById('line').textContent)`, ms),
     word: (what) => ev(`(() => { const e = document.getElementById('${what}'); return e.offsetParent ? e.lastChild.textContent : '' })()`),
+    // the words on Save and Share, those that are there
+    pair: async () => (await Promise.all(['save', 'share'].map(b.word))).filter(Boolean).join(' · '),
     where: () => ev('location.pathname'),
     // the phone's own Back: the browser skips entries a page added without a touch, where a jump in the history does not
     back: async () => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, modifiers: 1, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, nativeVirtualKeyCode: 37 }); await sleep(350) },
+    // a press on a button, and what it saves
+    saves: async (what) => { const n = downs.length; await b.press(what); for (const end = Date.now() + 6000; Date.now() < end && downs.length === n; await sleep(40)); await sleep(120); return downs.slice(n) },
+    // a clip of so many seconds, stopped
+    film: async (secs) => { await b.press('rec'); await until(`__t.clips.seconds > ${secs}`); await b.press('rec'); await until('!__t.clips.recording'); await sleep(300) },
     // the clips saved to its Downloads, whole
     saved: () => readdirSync(downloads).filter((f) => /^foenxyz-.*\.(mp4|webm)$/.test(f)).sort(),
     savedUntil: async (n) => { for (const end = Date.now() + 6000; Date.now() < end && b.saved().length < n; await sleep(50)); return b.saved() },
@@ -202,6 +212,8 @@ const parts = {
     ok((await b.until('__t.scene.background === __t.picture && __t.sound.mic')) && (await b.word('open')) === '', '📷 Open camera opens it, and the microphone')
     await b.inject(refuse('NotFoundError')); await b.open(bird, false)
     ok((await b.says('/No camera here\\. On a phone it stands on your own table/')) && (await b.word('open')) === '' && (await b.ev("!document.getElementById('rec').disabled")), 'no camera: it says so, and still films', await b.line())
+    await b.film(1)
+    ok((await b.pair()) === 'Save' && b.downs.length === 1, 'in a browser that shares no files, a clip has ⬇ Save alone', await b.pair())
     await b.inject(`const was = navigator.mediaDevices?.getUserMedia.bind(navigator.mediaDevices); if (was) navigator.mediaDevices.getUserMedia = (w) => w.audio ? Promise.reject(new DOMException('', 'NotAllowedError')) : was(w)`)
     await b.open(bird, false)
     ok((await b.until('__t.scene.background === __t.picture')) && (await b.word('mute')) === '' && (await b.ev('__t.sound.tracks().length')) === 1, 'no microphone: the camera alone, and the bird still heard in the clip')
@@ -216,7 +228,7 @@ const parts = {
     await b.open(bird)
     const low = await b.ev("Math.max(...[...document.querySelectorAll('button, input')].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().bottom)) / innerHeight")
     ok(low < 0.5, 'every button and slider is in the top half, away from Back', `the lowest ends ${Math.round(low * 100)}% down`)
-    ok((await b.word('rec')) === 'Record' && (await b.word('mute')) === 'Mute camera' && (await b.word('clip')) === '', 'Record and Mute camera, and no Share before there is a clip')
+    ok((await b.word('rec')) === 'Record' && (await b.word('mute')) === 'Mute camera' && (await b.pair()) === '', 'Record and Mute camera, and no Save or Share before there is a clip')
     await b.pinch(215, 600, 100, 200); const zoomed = await b.ev('__t.camera.zoom')
     ok(Math.abs(zoomed - 2) < 0.15 && /^Zoom 2/.test(await b.line()), 'a pinch zooms the view', `${zoomed.toFixed(2)}×`)
     await b.pinch(215, 600, 200, 100); ok(Math.abs(await b.ev('__t.camera.zoom') - 1) < 0.05, 'and back')
@@ -242,46 +254,66 @@ const parts = {
     ok(keys.length > 2 && keys.slice(1).every((t, i) => t - keys[i] < 2.5), 'a keyframe every two seconds, for the clip to be kept by as it records', `${keys.slice(0, -1).map((t) => t.toFixed(1)).join(', ')} of ${keys.at(-1).toFixed(1)} s`)
     const loud = [loudest(clip, 0.2, muted), loudest(clip, muted + 0.4, heard - 0.1), loudest(clip, heard + 0.2, end)]
     ok(loud[0] > -40 && loud[1] < -60 && loud[2] > -40, "the camera's sound is in it, and not while muted", `${loud.map((d) => `${d} dB`).join(', ')}`)
-    // sharing it; Back, now that it is saved
-    ok((await b.word('clip')) === 'Share clip', '📤 Share clip is there now')
-    await b.press('clip'); await sleep(150)
-    ok((await b.ev('__shared[0]?.[0]')) === first, 'and shares that clip')
+    // sharing it, and saving it again; Back, now that it is saved
+    ok((await b.pair()) === 'Save · Share', '⬇ Save and 📤 Share are there now', await b.pair())
+    await b.press('share'); await sleep(150)
+    ok((await b.ev('__shared.join()')) === b.downs.join() && (await b.pair()) === 'Save · Share', '📤 shares that clip', await b.ev('__shared.join()'))
+    await b.pinch(215, 600, 100, 150); const other = await b.line(), again = await b.saves('save')
+    ok(again.length === 1 && again.join() === b.downs[0].join() && (await b.pair()) === 'Save · Share', '⬇ saves it once more, whole', again.join())
+    ok(/^Zoom/.test(other) && (await b.line()) === `Saved to Downloads:\n${first}`, 'and says so')
     await b.back(); ok((await b.where()) === '/favicon.svg' && b.dialogs.length === 0, 'saved, one Back leaves with no question')
-    await b.open(bird); await sleep(300); ok((await b.word('clip')) === '', 'opened again, a saved clip is not offered')
+    await b.open(bird); await sleep(300); ok((await b.pair()) === '', 'opened again, a saved clip is not offered')
     // Back while it records
-    await b.press('rec'); await sleep(2600); await b.back()
+    await b.press('rec'); await sleep(1300); await b.back()
     ok((await b.where()) === '/ar/' && (await b.ev("document.getElementById('leave').offsetParent != null && /still recording/.test(document.getElementById('why').textContent)")), 'Back while it records asks first')
     await b.press('stay'); await sleep(100)
     ok(await b.ev("history.state?.guard === true && document.getElementById('leave').hidden && __t.clips.recording"), 'Stay stays, still recording')
-    const filmed = await b.ev('__t.clips.seconds'); await b.back(); await b.back()
+    await b.back(); await b.back()
     ok((await b.where()) === '/favicon.svg' && b.dialogs.length === 0, 'Back twice leaves')
-    // what was filmed is offered on the next visit, saved by a tap, then let go
-    await b.open(bird); await b.until("document.getElementById('clip').offsetParent")
-    ok((await b.word('clip')) === 'Save last clip' && b.saved().length === 1, 'the clip it left is offered on the next visit')
-    ok(!(await b.ev('__t.clips.unsaved')), 'and does not hold anyone back')
-    await b.press('clip'); const two = await b.savedUntil(2), left = probe(join(b.downloads, two.at(-1)))
-    ok(two.length === 2 && left.picture?.width === 1080 && Number(left.picture?.duration) > 1.9, 'a tap saves it, whole but for its last two seconds at most', `${Number(left.picture?.duration).toFixed(1)} s of ${filmed.toFixed(1)} s`)
-    await b.until("document.getElementById('clip').textContent.includes('Share')"); ok((await b.word('clip')) === 'Share clip', 'then it can be shared')
-    await b.open(bird); await sleep(300); ok((await b.word('clip')) === '', 'and it is not offered again')
-    await b.press('rec'); await sleep(1000); await b.back(); await b.back(); await b.open(bird); await sleep(300)
-    ok((await b.word('clip')) === '', 'nor is one left in its first second, with no picture in it yet')
     // a page out of sight ends its clip; a reload while recording asks
-    await b.press('rec'); await sleep(1300)
+    await b.open(bird); const n = b.downs.length; await b.press('rec'); await sleep(1300)
     await b.ev("Object.defineProperty(document, 'hidden', { value: true, configurable: true }), document.dispatchEvent(new Event('visibilitychange'))")
-    ok((await b.savedUntil(3)).length === 3 && (await b.until('!__t.clips.recording')), 'a page out of sight ends its clip, and saves it')
-    await b.ev('delete document.hidden'); await b.press('rec'); await sleep(2600); b.dialogs.length = 0
+    ok((await b.until('!__t.clips.recording')) && (await sleep(400), b.downs.length === n + 1), 'a page out of sight ends its clip, and saves it')
+    await b.ev('delete document.hidden'); await b.press('rec'); await sleep(1300); b.dialogs.length = 0
     b.ev('location.reload()'); await sleep(900); ok(b.dialogs.includes('beforeunload'), 'a reload while it records asks first')
-    // an iPhone or iPad: the share sheet leads to the photos, so the clip waits for it
+    return b
+  },
+
+  async left ({ ok }) {
+    const b = await browser('left', { before: SHARES }), offered = () => b.until("document.getElementById('save').offsetParent")
+    // a page gone while it records, by Back twice; the next visit
+    const goes = async (ms) => { await b.press('rec'); await sleep(ms); const secs = await b.ev('__t.clips.seconds'); await b.back(); await b.back(); await b.open(bird); return secs }
+    await b.open(bird); const filmed = await goes(3000); await offered()
+    ok((await b.pair()) === 'Save last clip' && b.downs.length === 0, 'the clip it left is offered on the next visit', await b.pair())
+    ok(!(await b.ev('__t.clips.unsaved')), 'and does not hold anyone back')
+    // another filmed with that one still there: the buttons are the new one's, and stay so
+    await b.film(1); const fresh = b.downs[0] ?? [], pairs = [await b.pair()], copy = await b.saves('save'); pairs.push(await b.pair())
+    await b.press('share'); await sleep(150); const sent = await b.ev('__shared.join()'); pairs.push(await b.pair())
+    ok(NAME.test(fresh[0]) && copy.join() === fresh.join() && sent === fresh.join() && pairs.every((p) => p === 'Save · Share'), 'one filmed before that is saved has the buttons to itself', [...pairs, sent].join(', '))
+    await b.open(bird); await offered(); ok((await b.pair()) === 'Save last clip', 'and the one left behind is offered again next time')
+    const last = await b.saves('save'), left = probe(join(b.downloads, last[0]?.[0] ?? 'none'))
+    ok(last.length === 1 && last[0][0] < fresh[0] && left.picture?.width === 1080 && Number(left.picture?.duration) > filmed - 2.7, 'a tap saves it, whole but for its last two seconds or so', `${Number(left.picture?.duration).toFixed(1)} s of ${filmed.toFixed(1)} s`)
+    ok((await b.pair()) === 'Save · Share', 'then it can be shared too', await b.pair())
+    await b.open(bird); await sleep(300); ok((await b.pair()) === '', 'and it is not offered again')
+    await goes(900); await sleep(300)
+    ok((await b.pair()) === '', 'nor is one left in its first second, with no picture in it yet')
+    // an iPhone or iPad: only the share sheet leads to the photos, so nothing saves itself there: a clip waits for a button
     await b.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1', platform: 'iPhone' })
-    await b.open(bird); await b.until("document.getElementById('clip').offsetParent")
-    ok((await b.word('clip')) === 'Share clip', 'an iPhone: a clip left behind is shared, not saved')
-    await b.press('rec'); await sleep(1300); await b.press('rec'); await b.until('!__t.clips.recording'); await sleep(400)
-    const n = b.saved().length
-    ok(n === 3 && (await b.word('clip')) === 'Share clip' && (await b.ev('__t.clips.unsaved')), 'a clip there is offered to share, not downloaded')
-    await b.ev('window.__cancel = true'); await b.press('clip'); await sleep(150); await b.back()
-    ok((await b.where()) === '/ar/' && /isn’t saved yet/.test(await b.ev("document.getElementById('leave').offsetParent ? document.getElementById('why').textContent : ''")), 'till it is shared, Back asks first')
-    await b.press('stay'); await b.ev('window.__cancel = false'); await b.press('clip'); await sleep(200)
-    ok((await b.ev('__shared.length')) === 1 && !(await b.ev('__t.clips.unsaved')), 'shared, it is safe')
+    await b.open(bird); await goes(3000); await offered(); const n = b.downs.length
+    ok((await b.pair()) === 'Save last clip · Share', 'an iPhone: a clip left behind has both buttons', await b.pair())
+    // the browser's own copy goes a minute after a clip is saved, with the page still open: gone already, the clip is whole
+    await b.ev("new Promise((ok) => { indexedDB.open('foenxyz-ar').onsuccess = (e) => { const d = e.target.result, t = d.transaction('clips', 'readwrite'); t.objectStore('clips').clear(); t.oncomplete = () => { d.close(); ok() } } })")
+    const kept = probe(join(b.downloads, (await b.saves('save'))[0]?.[0] ?? 'none'))
+    ok(kept.picture?.width === 1080 && Number(kept.picture?.duration) > 0.9 && (await b.pair()) === 'Save · Share', "it is saved whole, though the browser's own copy is gone", `${Number(kept.picture?.duration).toFixed(1)} s`)
+    await b.film(1)
+    ok(b.downs.length === n + 1 && (await b.pair()) === 'Save · Share' && (await b.ev('__t.clips.unsaved')), 'a clip made there is not saved by itself: it waits, with both')
+    await b.ev('window.__cancel = true'); await b.press('share'); await sleep(150); await b.back()
+    ok((await b.where()) === '/ar/' && /isn’t saved yet/.test(await b.ev("document.getElementById('leave').offsetParent ? document.getElementById('why').textContent : ''")), 'till it is saved or shared, Back asks first')
+    await b.press('stay'); await b.ev('window.__cancel = false'); await b.film(1); await b.press('share'); await sleep(200)
+    ok((await b.ev('__shared.length')) === 1 && (await b.ev('__t.clips.unsaved')) && b.downs.length === n + 1, 'a second is shared, and the first still waits')
+    const [waited] = (await b.saves('save'))[0] ?? [], second = await b.ev('__shared[0][0]')
+    ok(NAME.test(waited ?? '') && waited < second && !(await b.ev('__t.clips.unsaved')), 'and is next: ⬇ saves it, and both are safe', `${waited}, then ${second}`)
+    b.dialogs.length = 0; await b.back(); ok((await b.where()) === '/favicon.svg' && b.dialogs.length === 0, 'then one Back leaves with no question')
     return b
   },
 
@@ -455,15 +487,27 @@ const parts = {
     ok(Math.abs(drawn.bar - (20 / 203 * 2031 - 55.5)) < 8, 'cut to its shape, not squeezed into it', `the white bar ends at ${drawn.bar}, for ${(20 / 203 * 2031 - 55.5).toFixed(0)}`)
     ok(near(drawn.box, drawn.should, 0.005), 'and the bird where the phone sees it', `${drawn.box.map((v) => v.toFixed(3)).join(' ')}, for ${drawn.should.map((v) => v.toFixed(3)).join(' ')}`)
     await b.press('rec')
-    ok((await b.says('/Clip ready\\. It saves to Downloads when you leave AR/')) && b.saved().length === 0 && (await b.word('clip')) === '' && (await b.ev('__t.clips.unsaved')), 'it waits there: a phone asks nothing over AR', await b.line())
+    ok((await b.says('/Clip ready\\. It saves to Downloads when you leave AR/')) && b.saved().length === 0 && (await b.pair()) === '' && (await b.ev('__t.clips.unsaved')), 'it waits there, with no Save or Share: a phone asks nothing over AR', await b.line())
     // and out again
     await b.press('ar'); const [name] = await b.savedUntil(1), film = probe(join(b.downloads, name ?? 'none'))
     ok(NAME.test(name ?? '') && film.picture?.width === 1080 && film.picture?.height === 1920 && film.sound != null, 'out of AR, the clip saves itself', name)
-    ok((await b.says('/^Saved to Downloads/')) && (await b.word('clip')) === 'Share clip', 'and can be shared', (await b.line()).replace('\n', ' '))
+    ok((await b.says('/^Saved to Downloads/')) && (await b.pair()) === 'Save · Share', 'and has both its buttons', (await b.line()).replace('\n', ' '))
     ok((await outOfAR()) && (await b.ev('__t.cam.videoWidth > 0')), "the page's camera is open again, behind the bird")
     await sleep(150); const after = await look()
     ok((await b.word('ar')) === 'True AR' && near(after.at, before.at) && near(after.turned, before.turned) && near(await scale(), 2 * size0) && (await b.ev('__t.table.position.y')) === 0, 'the bird stands where it stood, the size as the slider has it')
     ok(after.lens === before.lens && after.eye === before.eye && after.canvas === before.canvas, "the view has its own lens, zoom and size again, not the phone's", after.canvas)
+    // with a clip and AR the first row has all five buttons: how many lines they take, and the least room left at the
+    // screen's sides, between two on a line, and beside a word in its button
+    const fit = async (screen) => {
+      await b.screen(screen); await b.until(`innerWidth === ${screen[0]}`); await sleep(100)
+      return b.ev(`(() => { const all = [...document.querySelectorAll('.bar button')].filter((e) => e.offsetParent), box = (e) => e.getBoundingClientRect(), row = all.filter((e) => e.parentElement === document.querySelector('.bar'))
+        const beside = all.flatMap((e, i) => { const next = all[i + 1]; return next && box(next).top === box(e).top ? [box(next).left - box(e).right] : [] })
+        return { n: row.length, lines: new Set(row.map((e) => box(e).top)).size, side: Math.min(...all.flatMap((e) => [box(e).left, innerWidth - box(e).right])), beside: Math.min(...beside), word: Math.min(...all.flatMap((e) => [box(e.lastChild).left - box(e).left, box(e).right - box(e.lastChild).right])) } })()`)
+    }
+    const fits = []
+    for (const [w, h, lines] of [[443, 833, 1], [360, 640, 1], [320, 568, 2], [833, 443, 1]]) { const f = await fit([w, h]); fits.push([f.n === 5 && f.lines === lines && f.side >= 5 && f.beside > 5.9 && f.word >= 3.9, `${w} wide: ${f.lines} line${f.lines > 1 ? 's' : ''}, ${f.side.toFixed(0)} at the sides, ${f.beside.toFixed(0)} between, ${f.word.toFixed(1)} beside a word`]) }
+    ok(fits.every(([good]) => good), 'all five buttons fit, on one line from 360 wide, every word inside its own', fits.map(([, s]) => s).join('; '))
+    await b.screen(PHONE); await sleep(100)
     // left by the phone's own Back while a clip records; no camera frames; AR refused, and broken
     await intoAR(); await b.press('rec'); await b.until('__t.clips.recording && __t.clips.seconds > 1.2'); await b.ev('__t.session.end(), 1')
     ok((await b.savedUntil(2)).length === 2 && (await outOfAR()), 'AR left while it films ends the clip and saves it')

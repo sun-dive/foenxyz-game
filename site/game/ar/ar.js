@@ -6,7 +6,7 @@
 // The bird and its moves are bird.js, its sound sound.js, its clips clip.js. Every button is at the top of the page, away
 // from the phone's own Back.
 import { makeBird } from './bird.js?v=1'
-import { makeClips } from './clip.js?v=1'
+import { makeClips } from './clip.js?v=2'
 import { makeSound } from './sound.js?v=1'
 
 const { SLOTS, EGG, TRAITS, fieldsOf, numberOf, looksOf } = FOEN.genesis
@@ -223,15 +223,15 @@ const clips = makeClips({ sound, changed (saved) {
 const face = (b, sign, word) => { $(b).firstChild.textContent = sign; $(b).lastChild.textContent = word }
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 function buttons () {
-  const offer = clips.offer
+  const { save, share, last } = clips.offer
   document.body.classList.toggle('in-ar', session != null)
   $('rec').disabled = !clips.able || (ar != null && !ar.films)
   $('rec').classList.toggle('on', clips.recording)
   face('rec', '', clips.recording ? `Stop ${clock(clips.seconds)}` : 'Record')
   $('mute').hidden = !sound.mic
   if (sound.on) face('mute', '🔇', 'Mute camera'); else face('mute', '🎤', 'Unmute')
-  $('clip').hidden = offer == null
-  if (offer === 'save') face('clip', '⬇', 'Save last clip'); else face('clip', '📤', 'Share clip')
+  $('save').hidden = !save; $('share').hidden = !share
+  face('save', '', last ? 'Save last clip' : 'Save')
   $('ar').hidden = !arHere; $('ar').disabled = entering
   if (session) face('ar', '📷', 'Camera view'); else face('ar', '🌐', 'True AR')
   $('open').hidden = session != null || entering || opening || noCamera || live()
@@ -243,7 +243,8 @@ $('flap').onclick = () => bird.flap()
 $('chirp').onclick = () => bird.chirp()
 $('mute').onclick = () => { sound.mute(); buttons() }
 $('open').onclick = () => openCamera(true)
-$('clip').onclick = () => { if (clips.offer === 'save') clips.saveLeft(); else clips.share() }
+$('save').onclick = () => clips.save()
+$('share').onclick = () => clips.share()
 $('rec').onclick = () => {
   if (clips.recording) { stopClip(); return }
   if (!clips.start()) { say('This browser can’t record here.'); return }

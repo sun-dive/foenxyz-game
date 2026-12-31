@@ -21,9 +21,9 @@
 <script defer src="../draw-copy/shapes.js"></script>
 <script defer src="../draw-copy/lowpoly.js"></script>
 <script defer src="../draw-copy/looks.js"></script>
-<link rel="modulepreload" href="ar.js?v=1">
+<link rel="modulepreload" href="ar.js?v=2">
 <link rel="modulepreload" href="bird.js?v=1">
-<link rel="modulepreload" href="clip.js?v=1">
+<link rel="modulepreload" href="clip.js?v=2">
 <link rel="modulepreload" href="sound.js?v=1">
 <style>
   [hidden] { display: none !important; }
@@ -41,21 +41,23 @@
   #line { font-weight: 600; text-shadow: 0 1px 3px #000; white-space: pre-line; }
   /* two rows of buttons and the sliders on a phone held upright; all side by side where there is room */
   .bars { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px 22px; margin-top: 8px; }
-  .bar { display: flex; justify-content: center; gap: 10px; }
+  .bar { display: flex; justify-content: center; gap: 6px; }
+  .bar:first-child { flex-wrap: wrap; } /* on the narrowest phones its last button goes below the others */
   .sliders { flex-direction: column; gap: 6px; }
   @media (orientation: portrait) { .bar { width: 100%; } .sliders { flex-direction: row; gap: 20px; } }
   button { font: 600 12px/1.2 system-ui, sans-serif; border: 0; border-radius: 10px; background: #1d2440e6; color: #fff;
     font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
-  .bar button { flex: 1 1 auto; min-width: 56px; max-width: 92px; height: 54px; padding: 0 6px; display: flex; flex-direction: column;
+  .bar button { flex: 1 1 auto; min-width: 56px; max-width: 92px; height: 54px; padding: 0 4px; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 3px; }
   .moves button { flex-basis: 0; }
   button i { font: 20px/24px system-ui, sans-serif; height: 24px; }
   button:disabled { opacity: 0.4; }
-  /* a record button's dot, and its square while it records */
+  /* a record button's dot, and its square while it records; a save button's arrow */
   #rec { background: #b3261e; }
   #rec i { width: 18px; height: 18px; margin: 3px 0; border-radius: 9px; background: #fff; }
   #rec.on i { border-radius: 3px; }
-  #ar, #open, #clip { background: #f3c76a; color: #1b1206; }
+  #save i { width: 9px; height: 15px; margin: 4px 0 5px; background: currentColor; clip-path: polygon(24% 0, 76% 0, 76% 69%, 100% 69%, 50% 100%, 0 69%, 24% 69%); }
+  #ar, #open, #save, #share { background: #f3c76a; color: #1b1206; }
   #stay { font-size: 15px; padding: 11px 18px; }
   label { display: flex; align-items: center; justify-content: flex-end; gap: 8px; line-height: 24px; }
   input[type=range] { width: 124px; margin: 0; accent-color: #f3c76a; }
@@ -72,7 +74,8 @@
       <div class="bar">
         <button id="rec" type="button" disabled><i></i><span>Record</span></button>
         <button id="mute" type="button" hidden><i>🔇</i><span>Mute camera</span></button>
-        <button id="clip" type="button" hidden><i>📤</i><span>Share clip</span></button>
+        <button id="save" type="button" hidden><i></i><span>Save</span></button>
+        <button id="share" type="button" hidden><i>📤</i><span>Share</span></button>
         <button id="ar" type="button" hidden><i>🌐</i><span>True AR</span></button>
         <button id="open" type="button" hidden><i>📷</i><span>Open camera</span></button>
       </div>
@@ -94,6 +97,6 @@
     <button id="stay" type="button">Stay</button>
   </div>
 </div>
-<script type="module" src="ar.js?v=1"></script>
+<script type="module" src="ar.js?v=2"></script>
 </body>
 </html>

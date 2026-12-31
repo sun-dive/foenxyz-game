@@ -1,10 +1,10 @@
 // © 2026 sun-dive. Business Source License 1.1 - see LICENSE.
 // The AR page's clips: 1080 by 1920 (9:16, what YouTube Shorts, TikTok and Instagram Reels ask for), or 1920 by 1080
 // with the phone held sideways; the middle of the picture as drawn, camera and bird, with the sound. A clip saves itself
-// to the phone's Downloads once it stops. Nothing can be saved over AR, where the phone shows no questions, so there it
-// waits until AR is left (hold). On an iPhone or iPad it waits to be shared, as only the share sheet leads to the photos.
-// Until it is saved or shared a clip is kept in this browser too, piece by piece as it records, so a page that goes
-// can't take it along: the next visit offers it.
+// to the phone's Downloads once it stops; two buttons save it again and share it. Nothing can be saved over AR, where the
+// phone shows no questions, so there it waits until AR is left (hold). On an iPhone or iPad it waits for a button, as only
+// the share sheet leads to the photos. Until it is saved or shared a clip is kept in this browser too, piece by piece as
+// it records, so a page that goes can't take it along: the next visit offers it.
 
 // what it records in: MP4 where the browser can, which every video site takes
 const TYPES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
@@ -25,7 +25,7 @@ export function makeClips ({ sound, changed }) {
   let rec = null, began = 0, held = false, awake = null
   const waiting = [] // this visit's clips, not saved or shared yet
   let left = [] // clips a page left behind, saved by hand
-  let latest = null // the one to share
+  let latest = null // the one the buttons save and share
   const kept = keeper()
   const byHand = (clip) => IOS && shares(clip.file)
   const seconds = () => (rec ? (performance.now() - began) / 1000 : 0)
@@ -73,7 +73,7 @@ export function makeClips ({ sound, changed }) {
   }
 
   // each clip as a download of its own; returns their names
-  function save (clips) {
+  function download (clips) {
     for (const clip of clips) {
       const a = document.createElement('a'), url = URL.createObjectURL(clip.file)
       a.href = url; a.download = clip.name
@@ -88,14 +88,24 @@ export function makeClips ({ sound, changed }) {
   function settle () {
     const now = held ? [] : waiting.filter((clip) => !byHand(clip))
     for (const clip of now) waiting.splice(waiting.indexOf(clip), 1)
-    return save(now)
+    return download(now)
   }
 
+  // a clip saved or shared by its button waits no more; the buttons go on to the next that waited with it, if there is one
+  function dealt (clip) {
+    const list = [waiting, left].find((l) => l.includes(clip))
+    if (list == null) return false
+    list.splice(list.indexOf(clip), 1); latest = list.at(-1) ?? clip
+    return true
+  }
+  function save () {
+    const clip = latest
+    dealt(clip); changed(download([clip]))
+  }
   async function share () {
     const clip = latest
     try { await navigator.share({ files: [clip.file], title: 'foenxyz' }) } catch { return false }
-    for (const list of [waiting, left]) if (list.includes(clip)) { list.splice(list.indexOf(clip), 1); kept.drop(clip) }
-    latest = waiting.at(-1) ?? left.at(-1) ?? clip
+    if (dealt(clip)) kept.drop(clip)
     changed([])
     return true
   }
@@ -107,20 +117,20 @@ export function makeClips ({ sound, changed }) {
   })
 
   return {
-    canvas, pen, able, middle, start, share,
+    canvas, pen, able, middle, start, save, share,
     stop () { if (rec?.state === 'recording') rec.stop() },
-    saveLeft () { changed(save(left.splice(0))) },
     get recording () { return rec != null },
     get seconds () { return seconds() },
     get unsaved () { return rec != null || waiting.length > 0 },
     // over AR a clip waits; let go, it is saved
     hold (on) { held = on; if (!on && !rec) changed(settle()) },
-    // what there is to do with a clip by hand: save the one left behind, or share the last
+    // which buttons the latest clip has: Save and Share, where the browser can share it. One a page left behind (last) is
+    // saved first, then shared; where clips wait for a button, it has both at once
     get offer () {
-      if (held || rec || !latest) return null
-      return left.length && !byHand(left.at(-1)) ? 'save' : shares(latest.file) ? 'share' : null
+      if (held || rec || !latest) return {}
+      const last = left.includes(latest)
+      return { save: true, share: shares(latest.file) && (!last || byHand(latest)), last }
     },
-    get left () { return left.at(-1) ?? null },
     // the middle of the picture just drawn, into the clip
     copy (from) {
       const [x, y, w, h] = middle(from.width, from.height)
