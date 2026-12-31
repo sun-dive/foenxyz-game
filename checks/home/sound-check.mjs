@@ -1,13 +1,16 @@
 // © 2026 sun-dive. Business Source License 1.1 - see LICENSE.
-// The farm's sound (site/game/sound.js) in headless Chromium, drawn into a buffer with the page's clock held, so each run
-// is the same and none takes as long as it lasts. Three parts, all at once:
-//   alone  its own code: nothing made before the page is tapped; an egg louder the nearer and on the side it stands, and
-//          nothing made for one out of hearing; each replay's loudest moment where it belongs; turned off, silent, and out
-//          of sight stopped; never past full scale
-//   farm   the farm's page, on an egg and a bird the chain recorded: silent until it is tapped, its button shown then; a
-//          bleep for each character of a label at its time, none for a space; a replay's moments at theirs, as the picture shows them; the button
-//   kept   the farm's page as a browser may have kept it from before the button, with the script as it is now: it runs
-// usage: node sound-check.mjs [part ...]      all three, or those named. Needs chromium.
+// The farm's sound (site/game/sound.js) in headless Chromium. Four parts, all at once, the first three with the page's
+// clock held and its sound drawn into a buffer, so each run is the same and none takes as long as it lasts:
+//   alone   its own code: nothing made before the page is tapped; an egg louder the nearer and on the side it stands, and
+//           nothing made for one out of hearing; each replay's loudest moment where it belongs, and one that comes late
+//           eased in; turned off, silent, and out of sight stopped; never past full scale
+//   farm    the farm's page, on an egg and a bird the chain recorded: silent until it is tapped, its button shown then; a
+//           bleep for each character of a label at its time, none for a space; a replay's moments as the picture shows
+//           them; its button
+//   kept    the farm's page as a browser may have kept it from before the button, with the script as it is now: it runs
+//   beside  in real time, the longer sounds, drawn beside the page by a worker: each as the page would draw it, none of it
+//           by the page; and in a browser whose worker fails, drawn by the page
+// usage: node sound-check.mjs [part ...]      all four, or those named. Needs chromium.
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -25,8 +28,9 @@ const lines = (title) => {
 }
 
 // ---- in the page, ahead of its scripts: its sound drawn into a buffer of so many seconds, a frame at a time, its frames
-// and timers called by the same held clock; what it makes and starts, and when, kept
-const HOLD = `window.__hold = (seconds, fps = 50) => {
+// and timers called by the same held clock; what it makes and starts, and when, kept. A worker would keep its own time, so
+// there is none, and the page draws every sound itself
+const HOLD = `window.Worker = undefined; window.__hold = (seconds, fps = 50) => {
   const RATE = 48000, ctx = new OfflineAudioContext(2, seconds * RATE, RATE), { resume, suspend } = OfflineAudioContext.prototype
   const H = { ctx, made: 0, running: false, now: 0, started: [], sides: 0 }, panner = ctx.createStereoPanner.bind(ctx)
   ctx.resume = async () => { H.running = true }; ctx.suspend = async () => { H.running = false }; ctx.createStereoPanner = () => { H.sides++; return panner() }
@@ -103,6 +107,20 @@ async function browser (name, before) {
   }
 }
 
+// ---- in the page, for the worker: what it is made from, what is asked of it and how many come back; how much the page draws
+// itself, by the sines it works out; and how long each sound started is
+const WATCH = `{ const Real = window.Worker, W = window.__w = { made: [], asked: [], back: 0, sines: 0, started: [] }, sin = Math.sin, start = AudioBufferSourceNode.prototype.start
+  window.Worker = class extends Real {
+    constructor (url, how) { super(url, how); W.made.push([new URL(url).pathname, how?.type]); this.addEventListener('message', () => W.back++) }
+    postMessage ([k, name, args], ...rest) { W.asked.push([name, ...args].filter((a) => a !== undefined).join(' ')); super.postMessage([k, name, args], ...rest) }
+  }
+  Math.sin = (x) => { W.sines++; return sin(x) }
+  AudioBufferSourceNode.prototype.start = function (...a) { W.started.push(this.buffer.duration); return start.apply(this, a) } }`
+const FAILING = `window.__w = { started: [] }; window.Worker = class { constructor () { setTimeout(() => this.onerror?.(new Event('error')), 60) } postMessage () {} terminate () {} }
+  { const start = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { __w.started.push(this.buffer.duration); return start.apply(this, a) } }`
+const REPLAY = `__farm.sound.replay(__farm.items.find((i) => i.kind === 'bird'), [{ name: 'fall', t: 0, to: 1.8 }, { name: 'crack', t: 1, to: 3.2 }, { name: 'hatch', t: 3.2 }, { name: 'grow', t: 4, note: -1 }])`
+const LENGTHS = [4.8, 2.2, 3.2, 2.6] // the replay's four, in seconds
+
 // ---- in the page: the sound's own code, heard. Chance is held at its middle, which stills the breeze's noise ----
 const ALONE = `(async () => {
   const { makeSound, recipes } = await import('/sound.js'), RATE = recipes.RATE, chance = Math.random, answer = {}
@@ -131,6 +149,12 @@ const ALONE = `(async () => {
     await on(1); s.toggle(); await on(2); is.push(H.running); s.seen(false); s.seen(true); is.push(H.running); s.toggle(); await on(3); is.push(H.running); s.seen(false); is.push(H.running); s.seen(true); is.push(H.running); await on(4)
     const [l] = await H.heard(); answer.off = { is, on: tone(l, 0.5, 1), off: most(l, 1.7, 2), again: tone(l, 2.5, 3) }
   }
+  // the shell's break, loudest at once, drawn a frame after it was due: begun partway, eased in
+  {
+    const H = __hold(1), s = makeSound(), it = bird(0, -2); s.wake()
+    await H.run(0.4, () => s.frame({ x: 0, z: 0, yaw: 0 }, 0, [], 0)); const from = H.started.length; s.replay(it, [{ name: 'hatch', t: 0 }]); await H.run(1, () => s.frame({ x: 0, z: 0, yaw: 0 }, 0, [], 0))
+    const { at, late } = H.started[from], [l] = await H.heard(); answer.late = { late, first: most(l, at, at + 0.001), then: most(l, at, at + 0.06) }
+  }
   // everything at once, close by, a grown bird bursting over a label being typed
   Math.random = chance
   {
@@ -153,7 +177,7 @@ const PARTS = {
   async alone () {
     const { ok, print } = lines('alone'), b = await browser('alone', HOLD), n = (v) => v.toFixed(4)
     await b.open('/alone.html'); await b.until("document.title === 'alone' && window.__hold")
-    const { tap, hum, off, all, replays } = await b.ev(ALONE) ?? {}
+    const { tap, hum, off, late, all, replays } = await b.ev(ALONE) ?? {}
     if (tap) {
       ok(tap.before.join() === '0,0,0' && tap.after.join() === '1,1', 'nothing made before a tap, whatever is asked of it; then made once')
       const loud = ({ l, r }) => Math.hypot(l, r)
@@ -162,6 +186,7 @@ const PARTS = {
       ok(loud(hum.gone) < 1e-6 && hum.gone.sides === 0 && hum.near.sides > 0, 'out of hearing it is silent, and nothing is made for it')
       ok(off.on > 0.01 && off.off < 1e-5 && off.again > 0.01, 'turned off it is silent, turned on heard again', `${n(off.on)}, ${off.off.toExponential(0)}, ${n(off.again)}`)
       ok(off.is.join() === 'false,false,true,false,true', 'off, or out of sight, it is stopped, and coming back into sight does not turn it on')
+      ok(late.late > 0.01 && late.first < 0.1 * late.then && late.then > 0.05, 'one drawn late is begun where it should be by then, eased in without a click', `${Math.round(1000 * late.late)} ms late, ${n(late.first)} at first, then ${n(late.then)}`)
       ok(all.whole && all.peak > 0.5 && all.peak <= 1, 'everything at once, close by, does not pass full scale', all.peak.toFixed(2))
       for (const r of replays) ok(r.whole && Math.abs(r.when - r.at) <= (r.name === 'crack' ? 0.5 : 0.12), `${r.name}: loudest where it belongs`, `${r.when.toFixed(2)} s`)
     }
@@ -221,6 +246,38 @@ const PARTS = {
     await b.ev('__held.run(0.2)'); await b.tap(450, 20); await b.ev('__held.run(0.5)')
     ok(drawn && await b.ev("__held.made === 1 && __held.running && document.getElementById('sound') === null") && b.errors.length === 0, 'without the button, the farm is drawn and heard', b.errors.join(' | '))
     await b.close(); print()
+  },
+
+  async beside () {
+    const { ok, print } = lines('beside'), has = (all, some) => some.every((s) => all.some((d) => Math.abs(d - s) < 0.001))
+    await Promise.all([
+      (async () => {
+        const b = await browser('beside', WATCH)
+        await b.open('/'); await b.until('window.__farm?.items.length === 2'); await b.tap(450, 20); await b.until('__w.back === 4')
+        const begun = await b.ev('({ ...__w })') ?? {}
+        ok(begun.made?.length === 1 && begun.made[0].join() === '/sound.js,module' && begun.asked.join() === 'noise,farAir,owl 0,owl 1', 'one worker, the page\'s own sound.js, asked at the first tap for the night', begun.asked?.join(', '))
+        await b.ev('__w.sines = 0'); await b.ev(REPLAY); await b.until(`__w.started.filter((d) => d > 2).length >= ${LENGTHS.length + 1}`)
+        const played = await b.ev('({ ...__w })') ?? {}
+        ok(played.asked?.slice(4).join() === 'fall 1.8,crack 2.2,hatch 0,grow 0 -1' && has(played.started, LENGTHS), "a replay's sounds asked of it, and each heard", played.asked?.slice(4).join(', '))
+        const same = await b.ev(`(async () => { const { LONG, beside } = (await import('/sound.js?again')).recipes, draws = beside(), out = []; __w.sines = 0
+          for (const [name, ...args] of [['farAir'], ['owl', 0], ['owl', 1], ['fall', 1.8], ['burst', 1.3], ['lie'], ['crack', 2.2], ['hatch'], ['grow', 0, 3], ['grow', 0, -1]]) {
+            const before = __w.sines, theirs = await draws(name, ...args), between = __w.sines - before, ours = LONG[name](...args), drawn = __w.sines - before - between
+            out.push({ name, same: theirs.length === ours.length && theirs.every((d, s) => d.length === ours[s].length && d.every((v, i) => v === ours[s][i])), between, drawn })
+          } return out })()`) ?? []
+        ok(same.length === 10 && same.every((s) => s.same), 'each comes back as the page would draw it, sample for sample', same.filter((s) => !s.same).map((s) => s.name).join(', '))
+        const page = same.reduce((a, s) => a + s.between, 0), whole = same.reduce((a, s) => a + s.drawn, 0)
+        ok(played.sines < 0.1 * whole && page < 0.1 * whole, 'and the page draws none of it', `${played.sines + page} sines worked out by the page, its frames' own; ${whole} in the sounds`)
+        ok(b.errors.length === 0, 'no error', b.errors.join(' | '))
+        await b.close()
+      })(),
+      (async () => {
+        const b = await browser('failing', FAILING)
+        await b.open('/'); await b.until('window.__farm?.items.length === 2'); await b.tap(450, 20); await b.ev(REPLAY)
+        ok(await b.until(`__w.started.filter((d) => d > 2).length >= ${LENGTHS.length + 1}`) && has(await b.ev('__w.started'), [5, ...LENGTHS]) && b.errors.length === 0, 'where a worker fails, the page draws them, and they are heard', b.errors.join(' | '))
+        await b.close()
+      })(),
+    ])
+    print()
   },
 }
 const wanted = process.argv.slice(2).filter((a) => PARTS[a])

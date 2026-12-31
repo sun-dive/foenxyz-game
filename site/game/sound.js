@@ -5,8 +5,9 @@
 // from where it stands, louder the nearer, and turns with the player. And a replay's moments: the light falling and
 // landing, a bird burning up and bursting, the shell straining, then breaking like glass, a bell for each stage grown.
 // They are the sounds of the farm's films, the night's at the films' levels, a replay's quieter.
-// Each is drawn once, when it is first wanted, from seeded chance, so it is the same every time. A browser keeps a page
-// silent until it is tapped, so nothing is made before then; out of sight, the page is silent.
+// Each is drawn once, when it is first wanted, from seeded chance, so it is the same every time: a short one by the page, a
+// longer one beside it, in a worker, so the picture never waits. A browser keeps a page silent until it is tapped, so
+// nothing is made before then; out of sight, the page is silent.
 const RATE = 48000, TAU = 2 * Math.PI
 const BREEZE = 0.07, OWL = 0.0316, STEP = 0.08, HUM = 0.05, TICK = 0.05, CHIRP = 0.16, BLEEP = 0.08
 const ROAR = 0.13, WHISTLE = 0.065, SPARK = 0.32, BOOM = 0.28, THUD = 0.2, STRAIN = 0.24, SHATTER = 0.22, SPARKLE = 0.04, BELL = 0.1
@@ -98,6 +99,7 @@ function owl ({ f: tone, hoots }, seed) {
   })
   return [d]
 }
+const OWLS = [{ f: 380, hoots: [[0.4, 0.35], [0.1, 0.08], [0.1, 0.08], [0.7, 0]], toward: -0.93 }, { f: 330, hoots: [[0.3, 0.25], [0.6, 0]], toward: 0.85 }] // toward: from north, clockwise
 // what far-off sounds ring in: a small hall of echoes, a different one each side, as one struck sound leaves it
 function farAir () {
   return [[0.0297, 0.0371, 0.0411, 0.0437], [0.0307, 0.0353, 0.0423, 0.0451]].map((delays, s) => {
@@ -113,6 +115,8 @@ function farAir () {
     return out
   })
 }
+// what the breeze is made of: noise, a stream each side
+const noise = () => blank(5, 2).map((d) => { for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return d })
 // a step on the earth: a low pad and a little crunch of grit
 function step (seed) {
   const rnd = chance(seed), low = filter('lp', 320, 0.7), grit = filter('bp', 2800, 1.2)
@@ -232,10 +236,30 @@ const REPLAYS = {
     return sides
   },
 }
-export const recipes = { owl, farAir, step, tick, chirp, bleep, CHIRPS, REPLAYS, RATE } // for the checks, which hear each one
+
+// ---- the longer ones, drawn beside the page: a worker runs this same file and hands each back, in the order asked. In a
+// browser without such a worker the page draws them itself, one at a time ----
+const LONG = { noise, farAir, owl: (n) => owl(OWLS[n], 5200 + OWLS[n].f), ...REPLAYS }
+if (typeof WorkerGlobalScope === 'function' && self instanceof WorkerGlobalScope) {
+  self.onmessage = ({ data: [k, name, args] }) => { const sides = LONG[name](...args); self.postMessage([k, sides], sides.map((d) => d.buffer)) }
+}
+function beside () {
+  const waiting = new Map()
+  let asked = 0, worker = null
+  const here = ([name, args, done]) => { setTimeout(() => done(LONG[name](...args))) }
+  try {
+    worker = new Worker(import.meta.url, { type: 'module' })
+    worker.onmessage = ({ data: [k, sides] }) => { waiting.get(k)[2](sides); waiting.delete(k) }
+    worker.onerror = () => { worker.terminate(); worker = null; waiting.forEach((w) => here(w)); waiting.clear() }
+  } catch { }
+  return (name, ...args) => new Promise((done) => {
+    if (worker == null) return here([name, args, done])
+    waiting.set(++asked, [name, args, done]); worker.postMessage([asked, name, args])
+  })
+}
+export const recipes = { owl, farAir, step, tick, chirp, bleep, CHIRPS, REPLAYS, LONG, beside, RATE } // for the checks, which hear each one
 
 // ---- heard ----
-const OWLS = [{ f: 380, hoots: [[0.4, 0.35], [0.1, 0.08], [0.1, 0.08], [0.7, 0]], toward: -0.93 }, { f: 330, hoots: [[0.3, 0.25], [0.6, 0]], toward: 0.85 }] // toward: from north, clockwise
 const ease = (x) => x * x * (3 - 2 * x)
 const loudAt = (d) => Math.min(2, (2 / Math.max(d, 0.1)) ** 0.8) * (1 - ease(lin(d, ...FAR)))
 // where a thing stands from the player: how far, and how far to the right, -1 to 1
@@ -245,41 +269,41 @@ const between = (a, b) => a + (b - a) * Math.random()
 
 /** The farm's sound. `began` is called once it can first be heard. */
 export function makeSound ({ began = () => {} } = {}) {
-  let ctx = null, out = null, air = null, far = null, hum = null, on = true, me = { x: 0, z: 0, yaw: 0 }, playing = null, asked = 0, gone = 0, foot = 1
+  let ctx = null, out = null, air = null, far = null, hum = null, draws = null, on = true, me = { x: 0, z: 0, yaw: 0 }, playing = null, asked = 0, gone = 0, foot = 1
   const kept = new Map(), eggs = new Map(), due = {}
   const later = (name, a, b) => { due[name] = ctx.currentTime + between(a, b) }
   const node = (type, set = {}, to = null) => { const n = ctx[`create${type}`](); for (const [k, v] of Object.entries(set)) n[k] instanceof AudioParam ? n[k].value = v : n[k] = v; if (to) n.connect(to); return n }
-  // a sound drawn once and kept
-  const made = (name, make) => {
-    if (!kept.has(name)) { const sides = make(), b = ctx.createBuffer(sides.length, sides[0].length, RATE); sides.forEach((d, s) => b.copyToChannel(d, s)); kept.set(name, b) }
-    return kept.get(name)
-  }
+  // a sound drawn once and kept: a short one at once, a longer one promised
+  const buffered = (sides) => { const b = ctx.createBuffer(sides.length, sides[0].length, RATE); sides.forEach((d, s) => b.copyToChannel(d, s)); return b }
+  const made = (name, make) => { if (!kept.has(name)) kept.set(name, buffered(make())); return kept.get(name) }
+  const long = (...asked) => { const name = asked.join(' '); if (!kept.has(name)) kept.set(name, draws(...asked).then(buffered)); return kept.get(name) }
+  // one that comes late is begun where it should be by then, eased in so that it does not click
   const play = (buffer, to, { level = 1, side = 0, rate = 1, at = ctx.currentTime } = {}) => {
-    const src = node('BufferSource', { buffer, playbackRate: rate })
-    src.connect(node('Gain', { gain: level }, node('StereoPanner', { pan: side }, to)))
-    const late = Math.max(0, ctx.currentTime - at)
-    if (late < buffer.duration) src.start(Math.max(at, ctx.currentTime), late)
-    return src
+    const now = ctx.currentTime, late = Math.max(0, now - at)
+    if (late >= buffer.duration) return
+    const src = node('BufferSource', { buffer, playbackRate: rate }), gain = node('Gain', { gain: level }, node('StereoPanner', { pan: side }, to))
+    if (late > 0.01) { gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(level, now + 0.03) }
+    src.connect(gain); src.start(Math.max(at, now), late)
   }
 
   function make () {
+    draws = beside()
     const curve = new Float32Array(8193)
     for (let i = 0; i < curve.length; i++) { const x = MOST * (2 * i / (curve.length - 1) - 1), m = Math.abs(x); curve[i] = m <= KNEE ? x : Math.sign(x) * (KNEE + (1 - KNEE) * Math.tanh((m - KNEE) / (1 - KNEE))) }
     out = node('Gain', { gain: 1 }, node('Gain', { gain: 1 / MOST }, node('WaveShaper', { curve }, ctx.destination)))
     const night = node('Gain', { gain: 0 }, out)
     night.gain.linearRampToValueAtTime(1, ctx.currentTime + 2.5)
     // the breeze: two streams of noise, low and with a little air in it, whose strength and pitch follow the gusts
-    const noise = ctx.createBuffer(2, 5 * RATE, RATE)
-    for (let s = 0; s < 2; s++) { const d = noise.getChannelData(s); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1 }
-    const wind = node('BufferSource', { buffer: noise, loop: true }), gust = node('Gain', { gain: BREEZE * 0.9 }, night), low = () => ({ type: 'lowpass', frequency: 320, Q: 20 * Math.log10(0.7) })
+    const wind = node('BufferSource', { loop: true }), gust = node('Gain', { gain: BREEZE * 0.9 }, night), low = () => ({ type: 'lowpass', frequency: 320, Q: 20 * Math.log10(0.7) })
     wind.connect(node('BiquadFilter', low(), node('BiquadFilter', low(), node('Gain', { gain: 5 }, gust))))
     const band = node('BiquadFilter', { type: 'bandpass', frequency: 1000, Q: 4 }, node('Gain', { gain: 1.8 }, gust))
-    wind.connect(band); wind.start()
+    wind.connect(band)
+    long('noise').then((b) => { wind.buffer = b; wind.start() })
     air = (strength) => { gust.gain.setTargetAtTime(BREEZE * (0.6 + 0.6 * strength), ctx.currentTime, 0.5); band.frequency.setTargetAtTime(650 + 700 * strength, ctx.currentTime, 0.5) }
-    // the far-off, ringing in the air
-    const hall = ctx.createBuffer(2, Math.round(1.3 * RATE), RATE)
-    farAir().forEach((d, s) => hall.copyToChannel(d, s))
-    far = ctx.createConvolver(); far.normalize = false; far.buffer = hall; far.connect(night)
+    // the far-off, ringing in the air; its owls drawn before the first is due
+    far = ctx.createConvolver(); far.normalize = false; far.connect(night)
+    long('farAir').then((b) => { far.buffer = b })
+    OWLS.forEach((_, n) => long('owl', n))
     // the eggs' one hum, heard from each
     hum = node('Gain', { gain: HUM })
     for (const [f, a] of [[220, 1], [330.5, 0.6], [440, 0.35]]) { const o = node('Oscillator', { frequency: f }); o.connect(node('Gain', { gain: a }, hum)); o.start() }
@@ -345,8 +369,8 @@ export function makeSound ({ began = () => {} } = {}) {
         if (playing) { const { d, side } = from(me, playing.it); playing.level.gain.setTargetAtTime(loudAt(d / 2.5), c, 0.06); playing.side.pan.setTargetAtTime(0.6 * side, c, 0.06) }
       }
       if (c >= due.owl) {
-        const [first, answer] = Math.random() < 0.6 ? OWLS : [...OWLS].reverse()
-        const hoot = (o, at) => play(made(`owl ${o.f}`, () => owl(o, 5200 + o.f)), far, { side: 0.9 * Math.sin(o.toward + me.yaw), at })
+        const [first, answer] = Math.random() < 0.6 ? [0, 1] : [1, 0]
+        const hoot = (n, at) => long('owl', n).then((b) => play(b, far, { side: 0.9 * Math.sin(OWLS[n].toward + me.yaw), at }))
         hoot(first, c)
         if (Math.random() < 0.7) hoot(answer, c + between(3.2, 4.2))
         later('owl', 22, 50)
@@ -382,15 +406,10 @@ export function makeSound ({ began = () => {} } = {}) {
       over()
       if (ctx == null || !on) return
       const side = node('StereoPanner', {}, out), level = node('Gain', { gain: loudAt(from(me, it).d / 2.5) }, side), t0 = ctx.currentTime, mine = playing = { it, side, level }
-      // drawn one at a time, each well before it is heard, so the picture does not wait for them
-      const next = (k) => {
-        if (k === moments.length || playing !== mine) return
-        const { name, t, to = t, note } = moments[k]
+      for (const { name, t, to = t, note } of moments) {
         if (name === 'chirp') play(made(`chirp ${note}`, () => chirp(CHIRPS[note])), level, { at: t0 + t, level: 1.4 })
-        else play(made(`${name} ${to - t} ${note ?? ''}`, () => REPLAYS[name](to - t, note)), level, { at: t0 + t })
-        setTimeout(next, 30, k + 1)
+        else long(name, to - t, note).then((b) => { if (playing === mine) play(b, level, { at: t0 + t }) })
       }
-      next(0)
     },
     over,
   }

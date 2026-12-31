@@ -14,7 +14,7 @@ import { readFarm, walkLine } from './farm.js?v=4'
 import { FOENXYZ_FIELDS_BYTES, FOENXYZ_PHASE } from './wallet-copy/src/foenxyz.js'
 import { makeReplays } from './replay.js?v=2'
 import { makeSky } from './sky.js?v=2'
-import { makeSound } from './sound.js?v=1'
+import { makeSound } from './sound.js?v=2'
 
 const { rng, jitter, glow } = FOEN.shapes, lowpoly = FOEN.lowpoly
 const { EGG, TRAITS, fieldsOf, numberOf, looksOf } = FOEN.genesis
