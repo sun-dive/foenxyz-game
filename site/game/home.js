@@ -604,7 +604,7 @@ el.addEventListener('wheel', (e) => {
 }, { passive: false })
 
 // ---- each frame: walk, breathe, glow, draw, place the labels ----
-const v3 = new THREE.Vector3()
+const v3 = new THREE.Vector3(), mark = document.querySelector('.mark')
 let then = performance.now()
 // the birds breathe and the eggs glow, by the clock
 function life (t) {
@@ -676,6 +676,9 @@ function frame (now) {
       it.el.style.top = clamp((1 - v3.y) / 2 * innerHeight, h + 8, innerHeight - 8) + 'px'
     }
   }
+  // the page's name gives way to a label that reaches it, on a small screen
+  const at = mark.getBoundingClientRect(), tag = chosen?.it.el.getBoundingClientRect()
+  mark.style.visibility = tag?.width > 0 && tag.left < at.right && tag.top < at.bottom ? 'hidden' : ''
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

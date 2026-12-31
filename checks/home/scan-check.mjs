@@ -5,8 +5,8 @@
 //            offered a scan; a bead for each trait, in its step's colour, shown and sounded as the ring reaches it; what the
 //            label says then, a bleep a character; the strands gone with the next tap or replay, and nothing left behind
 //   link     "All 42 traits" opens the 3D view on the same egg or bird, already scanned, its traits the same
-//   framing  every age, and every trait at its ends, on four screens: each bead in the picture whichever way the strands
-//            have turned, the label whole, and clear of them
+//   framing  every age, and every trait at its ends, each bird with a price, on four screens: each bead in the picture
+//            whichever way the strands have turned, the label whole, and clear of them and of the page's name
 // usage: node scan-check.mjs [part ...]      all three, or those named. Needs chromium.
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -51,7 +51,8 @@ const traitsIn = (script) => bytes(script.slice(AT, AT + 84)), dna = hatchTraits
 const LIFE = { from: 'sky', laid: 1797888587, egg: '3f'.repeat(42), hatched: 1797910268, stages: [[1, 1798058903]] }
 const row = (n, script, more = {}) => ({ outpoint: `${two(n).repeat(32)}:0`, script, satoshis: 1, height: 981998, walk: { result: 'proved', steps: 3 }, life: more.dna !== undefined ? { from: 'sky', laid: LIFE.laid } : LIFE, ...more })
 const FARM = [row(1, scripts.egg, { dna: hex(dna) }), row(2, scripts.egg, { dna: null }), row(3, scripts.bird)]
-const aged = (stage, traits) => scripts.bird.slice(0, STAGE) + two(stage) + scripts.bird.slice(STAGE + 2, AT) + (traits == null ? scripts.bird.slice(AT, AT + 84) : two(traits).repeat(42)) + scripts.bird.slice(AT + 84)
+const PRICE = 2 * (34 + 33 + 1), PRICED = scripts.bird.slice(0, PRICE) + '0852000000000000' + scripts.bird.slice(PRICE + 16) // 21,000 sats
+const aged = (stage, traits) => PRICED.slice(0, STAGE) + two(stage) + scripts.bird.slice(STAGE + 2, AT) + (traits == null ? scripts.bird.slice(AT, AT + 84) : two(traits).repeat(42)) + scripts.bird.slice(AT + 84)
 const HARD = [['an egg'], ['a chick', 0], ['stage 10', 10], ['grown', 21], ['a chick, traits at 0', 0, 0], ['a chick, at 126', 0, 126], ['grown, at 0', 21, 0], ['grown, at 126', 21, 126]]
 const HARDS = HARD.map(([, stage, traits], i) => stage == null ? FARM[0] : row(i + 1, aged(stage, traits)))
 
@@ -207,25 +208,34 @@ const PARTS = {
 
   async framing () {
     const { ok, print } = lines('framing')
-    // how far the beads reach whichever way the strands have turned, and where the label is, in px
+    const NAME = `(() => { const n = document.querySelector('.mark'), a = n.getBoundingClientRect(), b = document.querySelector('.tag:not([hidden])')?.getBoundingClientRect(); return { reached: b != null && b.left < a.right && b.top < a.bottom, named: getComputedStyle(n).visibility === 'visible' } })()`
+    // how far the beads reach whichever way the strands have turned, and where the label is, in px; its menu; and the page's
+    // name, which gives way to a label that reaches it: whether it is reached, and whether it is seen
     const SEE = `(() => { const { wound, camera, chosen } = __farm, g = wound.strands, v = new THREE.Vector3(), xs = [], ys = []; camera.updateMatrixWorld()
       for (let k = 0; k < 24; k++) { g.rotation.y = k / 24 * 2 * Math.PI; g.updateWorldMatrix(true, true); for (const m of g.userData.beads) { v.setFromMatrixPosition(m.matrixWorld).project(camera); xs.push((v.x + 1) / 2 * innerWidth); ys.push((1 - v.y) / 2 * innerHeight) } }
-      const r = chosen.it.el.getBoundingClientRect(); return { beads: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(Math.round), label: [r.left, r.top, r.right, r.bottom].map(Math.round), hidden: chosen.it.el.hidden } })()`
+      const r = chosen.it.el.getBoundingClientRect(); return { beads: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(Math.round), label: [r.left, r.top, r.right, r.bottom].map(Math.round), hidden: chosen.it.el.hidden, menu: ${MENU}, ...(${NAME}) } })()`, NAMES = []
     await Promise.all([['a phone held upright', 412, 839, true], ['a small phone', 360, 640, true], ['a phone sideways', 839, 412, true], ['a desktop', 1366, 768]].map(async ([name, w, h, phone]) => {
       const b = await browser(name.replaceAll(' ', '-'), [w, h, phone]), out = [], over = []
       await b.open('/quick/'); await b.until(`window.__farm?.items.length === ${HARD.length}`)
+      const buys = [], names = []
       for (const [i, [what, stage, traits]] of HARD.entries()) {
         const s = await b.ev(`(async () => { ${BESIDE(i)}; await __held.run(0.5, undefined, 12); ${PRESS('DNA scan')}; await __held.run(3.4, undefined, 12); return ${SEE} })()`)
         if (!s) { out.push(`${what}: not scanned`); continue }
         const [l, t, r, d] = s.beads, [a, top, c, foot] = s.label
+        if (stage != null) buys.push(/🧬 All 42 traits · 🛒 Buy it and film it in AR$/.test(s.menu))
+        names.push(s)
         if (l < 0 || t < 0 || r > w || d > h || s.hidden || a < 0 || top < 0 || c > w) out.push(`${what}: beads ${s.beads}, label ${s.label}`)
         if (foot > t && !(stage === 21 && traits === 126)) over.push(`${what}: by ${foot - t} px`) // that one is five metres tall, and 63 generations away
       }
       ok(out.length === 0, `${name}: eight of every age and size, each bead and the whole label in the picture`, out.join('; '))
-      ok(over.length === 0, `${name}: and the label clear of the strands`, over.join('; '))
+      ok(over.length === 0 && buys.length === 7 && buys.every(Boolean), `${name}: and the label clear of the strands, its button to buy the bird in it`, over.join('; '))
+      // none tapped: the page's name is back
+      names.push(await b.ev(`(async () => { __farm.choose(null); await __held.run(0.2, undefined, 12); return ${NAME} })()`))
+      ok(names.every((s) => s.named === !s.reached), `${name}: the page's name never under the label`, names.map((s) => `${s.reached ? 'reached' : 'clear'}, ${s.named ? 'seen' : 'gone'}`).join('; ')); NAMES.push(...names)
       ok(b.errors.length === 0, `${name}: no error`, b.errors.join(' | '))
       await b.close()
     }))
+    ok(NAMES.some((s) => s.reached) && NAMES.some((s) => !s.reached), 'which some labels reach, and some do not', `${NAMES.filter((s) => s.reached).length} of ${NAMES.length}`)
     print()
   },
 }
