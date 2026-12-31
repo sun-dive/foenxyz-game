@@ -94,15 +94,16 @@ for (const piece of ['if (s.phase === FOENXYZ_PHASE.EGG) {', 'title: `Egg · gen
   ok(theirs?.includes(piece) && fnText(home, 'function facts(')?.includes(piece), `the wallet's fxFacts and home.js's facts differ at ${piece}`)
 ok(/f\.lines, walkLine\(it\.r\.walk\)/.test(home), 'a label leaves off the wallet\'s line back to the first egg')
 
-// A tapped one's replays, by their names: a bird's two, an egg's one, offered once its life is typed out under its details;
-// and a bird's way to the AR page, whether its life is known or not
+// Under a tapped one's details, once they are typed out: its replays, by their names, a bird's two and an egg's one; its DNA
+// scan, where its own traits are known, and once it is scanned the 3D view's list of them; and a bird's way to the AR page
 ok(home.includes(`it.kind === 'bird' ? [['burstHatch', 'Burst and hatch'], ['hatchNow', 'Hatch to now']] : [['burst', 'Burst']]`),
   "a bird's replays are not Burst and hatch and Hatch to now, or an egg's not Burst")
-ok(home.includes('it.life = it.r.life ?? null') && home.includes("if (n >= it.total && (it.life || it.kind === 'bird')) it.el.append(menuOf(it))"),
-  'a label offers its menu other than once typed out, with the life the site gives or for a bird')
+ok(home.includes('it.life = it.r.life ?? null') && /if \(n < it\.total\) return\n\s*const menu = menuOf\(it\)\n/.test(fnText(home, 'function typeOut (') ?? ''),
+  'a label offers its menu other than once typed out, or replays another life than the site gives')
 const menu = fnText(home, 'function menuOf (') ?? ''
 ok(menu.includes('for (const [kind, label] of it.life ? kinds : [])'), 'a menu offers replays without the life they replay')
-ok(/if \(it\.kind === 'bird'\) \{[^}]*`ar\/#script=\$\{it\.r\.lockHex\.slice\(0, 2 \* FOENXYZ_FIELDS_BYTES\)\}`/.test(menu), 'a bird does not lead to the AR page by the first part of its script, or an egg does')
+ok(menu.includes("if (it.scanned) link('🧬 All 42 traits', `pet/${script}") && menu.includes('else if (it.r.own) {'), 'a DNA scan is offered where the traits are not known, or again in place of their list')
+ok(menu.includes('const script = `#script=${it.r.lockHex.slice(0, 2 * FOENXYZ_FIELDS_BYTES)}`') && menu.includes("if (it.kind === 'bird') link('📷 AR', `ar/${script}`)"), 'a bird does not lead to the AR page by the first part of its script, or an egg does')
 
 // The browser keeps nothing: no script the page runs stores anything in it
 for (const f of reached.keys()) ok(!/localStorage|sessionStorage|indexedDB|caches\./.test(readFileSync(f, 'utf8')), `${relative(GAME, f)} keeps something in the browser`)

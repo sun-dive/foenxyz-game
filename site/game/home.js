@@ -3,22 +3,25 @@
 // clearing of render/world.html, walked round by tap, drag or keys. Each is drawn by the genesis egg's drawing code from
 // its own locking script, as its page draws one (draw.js): a bird grown to its stage on its rock, an egg in its nest in
 // its family's colours. A tap on one walks up to it, and its details are typed out over it: the wallet's facts and its
-// line back to the first egg, then its own menu: its replays (replay.js), from its life as the site followed it back, and
-// a bird's way onto the visitor's own table (ar/). Its sound is sound.js's, from the visitor's first tap.
+// line back to the first egg, then its own menu: its replays (replay.js), from its life as the site followed it back, its
+// DNA scan (scan.js), and a bird's way onto the visitor's own table (ar/). Its sound is sound.js's, from the visitor's
+// first tap.
 // Over it the real sky (sky.js): the stars and the Milky Way as they stand over the farm at the nearest midnight, the
 // Moon where it is, at its phase, and the planets; a star, planet or the Moon gazed at is named, as in grafverse. The world draws at once; the eggs and birds, and the sky's turn, come from the site's
 // one answer (farm.js). three.js, shapes.js, lowpoly.js and looks.js are the
 // genesis's own (draw-copy/), run before this. The lines taken from the wallet's app and the genesis's pages are named
 // where they are copied; checks/home/home-check.mjs pins them.
-import { readFarm, walkLine } from './farm.js?v=4'
+import { readFarm, walkLine } from './farm.js?v=5'
 import { FOENXYZ_FIELDS_BYTES, FOENXYZ_PHASE } from './wallet-copy/src/foenxyz.js'
 import { makeReplays } from './replay.js?v=2'
+import { makeScan } from './scan.js?v=1'
 import { makeSky } from './sky.js?v=2'
-import { makeSound } from './sound.js?v=2'
+import { makeSound } from './sound.js?v=3'
 
 const { rng, jitter, glow } = FOEN.shapes, lowpoly = FOEN.lowpoly
 const { EGG, TRAITS, fieldsOf, numberOf, looksOf } = FOEN.genesis
 const fromHex = (h) => Uint8Array.from((h.match(/../g) ?? []).map((b) => parseInt(b, 16))) // the genesis's draw.js
+const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 
 // ---- the facts on each label: the wallet's fxFacts, less the lines it reads from the chain's clock ----
 const FX_STAGES = 21 // the wallet's FX_STAGES
@@ -46,10 +49,19 @@ const NEAR = 7 // a thing's details show while the player stands this close to i
 let chosen = null // the egg or bird tapped: { it, from }, from the time its typing began, null until the player is beside it
 function choose (it) {
   if (chosen?.it === it) return
-  if (playing) endReplay()
+  if (playing) endPlaying()
+  unwind()
   if (chosen) chosen.it.el.hidden = true
   chosen = it == null ? null : { it, from: null }
   if (it) it.typed = -1
+}
+// what its label says: what it is, then the wallet's facts and its line back to the first egg; once scanned, how its
+// traits went
+function label (it) {
+  it.lines = it.scanned ? [...it.facts.slice(0, 2), ...it.scanned] : it.facts
+  it.text = [...it.lines.join('\n')]
+  it.total = it.text.length
+  it.typed = -1
 }
 // its first n characters typed, the cursor after them; n -1: none, and no cursor
 function typeOut (it, n) {
@@ -59,7 +71,7 @@ function typeOut (it, n) {
     if (n >= 0 && at < 0 && left <= cs.length) at = k
     left -= cs.length + 1
     const d = document.createElement('div'), rest = document.createElement('span')
-    if (k === 0) d.className = 'name'
+    d.className = k === 0 ? 'name' : { '▲': 'up', '▼': 'down' }[l[0]] ?? ''
     d.append(cs.slice(0, typed).join(''))
     if (at === k) {
       const c = document.createElement('i')
@@ -72,7 +84,9 @@ function typeOut (it, n) {
     return d
   }))
   // once all is typed, its menu
-  if (n >= it.total && (it.life || it.kind === 'bird')) it.el.append(menuOf(it))
+  if (n < it.total) return
+  const menu = menuOf(it)
+  if (menu.children.length > 0) it.el.append(menu)
 }
 
 // ---- the land: a clearing in a wide valley; hAt gives the ground's height anywhere ----
@@ -326,11 +340,14 @@ const freed = (o) => o.traverse((x) => {
   for (const mt of [x.material].flat()) if (mt != null && !SHARED.has(mt)) mt.dispose()
 })
 // ---- the menu under a tapped egg's or bird's details: its replays, two for a bird, one for an egg, once the site knows
-// its life; and for a bird the AR page (ar/), where it stands on the visitor's own table to be filmed. A replay plays
-// where the egg or bird stands, its lines in its label, the view turned to it, and ends with it as it stands now, the
-// player back where they stood; one who drags, walks or zooms while it plays has the view to themselves ----
-let replay = null // made at the first replay, once the camera is
-let playing = null
+// its life; its DNA scan, once its own traits are known, and after it the way to all 42 of them (pet/); and for a bird the
+// AR page (ar/), where it stands on the visitor's own table to be filmed. A replay or a scan plays where the egg or bird
+// stands, its lines in its label, the view turned to it; one who drags, walks or zooms while it plays has the view to
+// themselves. A replay ends with the egg or bird as it stands now, the player back where they stood. A scan ends with its
+// strands still round it, until another is tapped ----
+let replay = null, scan = null // each made when first wanted, once the camera is
+let playing = null // the replay or scan under way, `by` which of the two
+let wound = null // the scan whose strands stand
 function menuOf (it) {
   const m = document.createElement('div')
   m.className = 'menu'
@@ -341,33 +358,54 @@ function menuOf (it) {
     b.addEventListener('click', (e) => { e.stopPropagation(); playReplay(it, kind) })
     m.append(b)
   }
-  // the AR page draws it from its script's own fields, carried in the link
-  if (it.kind === 'bird') {
-    const a = document.createElement('a')
-    a.href = `ar/#script=${it.r.lockHex.slice(0, 2 * FOENXYZ_FIELDS_BYTES)}`; a.textContent = '📷 AR'
-    m.append(a)
+  // the pages that show one alone draw it from its script's own fields, carried in the link
+  const script = `#script=${it.r.lockHex.slice(0, 2 * FOENXYZ_FIELDS_BYTES)}`
+  const link = (text, href) => { const a = document.createElement('a'); a.href = href; a.textContent = text; m.append(a) }
+  if (it.scanned) link('🧬 All 42 traits', `pet/${script}${it.kind === 'egg' ? `&dna=${toHex(it.r.own)}` : ''}&scanned=1`)
+  else if (it.r.own) {
+    const b = document.createElement('button')
+    b.type = 'button'; b.textContent = '🧬 DNA scan'
+    b.addEventListener('click', (e) => { e.stopPropagation(); playScan(it) })
+    m.append(b)
   }
+  if (it.kind === 'bird') link('📷 AR', `ar/${script}`)
   return m
 }
+function playScan (it) {
+  if (playing) endPlaying()
+  scan ??= makeScan({ THREE, scene, camera, glow, lowpoly })
+  wound = playing = Object.assign(scan.start(it), { by: scan })
+  sound.live(it, it.kind === 'egg' ? 1 : 2, 6, (ctx, to) => scan.tune(wound, ctx, to)) // a bird is stood back from twice as far
+}
+function unwind () {
+  if (wound == null) return
+  scan.unwind(wound); sound.over()
+  delete wound.it.scanned; label(wound.it)
+  wound = null
+}
 function playReplay (it, kind) {
-  if (playing) endReplay()
+  if (playing) endPlaying()
+  unwind()
   replay ??= makeReplays({ THREE, scene, camera, lowpoly, glow, rng, env, traitsOf: (hex) => ({ ...TRAITS, ...looksOf(fromHex(hex)) }) })
-  playing = replay.start(it, kind)
-  playing.home = { x: me.x, z: me.z }
+  playing = Object.assign(replay.start(it, kind), { by: replay, home: { x: me.x, z: me.z } })
   sound.replay(it, playing.moments)
 }
-// ended: the replay ran its course, so the view turns back to the egg or bird and the player walks back to where they
-// stood, unless they took the view while it played
-function endReplay (ended = false) {
-  const it = playing.it, { free, home } = playing
-  replay.stop(playing)
-  sound.over()
+// ended: it ran its course. After a replay the view turns back to the egg or bird and the player walks back to where they
+// stood, unless they took the view while it played; after a scan its label types what the scan found, under its name
+function endPlaying (ended = false) {
+  const { it, by, free, home, says } = playing
+  by.stop(playing)
+  if (!ended || !says) sound.over()
   playing = null
   delete it.el.dataset.replay
-  if (chosen?.it === it) {
-    it.typed = it.total; typeOut(it, it.total)
-    if (ended && !free) walkTo(home.x, home.z, it.look)
-  }
+  if (chosen?.it !== it) return
+  if (says && ended) {
+    it.scanned = says; label(it)
+    it.typed = [...it.lines.slice(0, 2).join('\n')].length
+    chosen.from = performance.now() - it.typed * TYPE_MS
+  } else it.typed = it.total
+  typeOut(it, it.typed)
+  if (ended && home && !free) walkTo(home.x, home.z, it.look)
 }
 
 function place (rows) {
@@ -417,10 +455,8 @@ function place (rows) {
     it.r = rows[i]
     it.life = it.r.life ?? null
     const f = facts(it.r.state), [name, ...rest] = f.title.split(' · ')
-    it.lines = [name, rest.join(' · '), ...f.lines, walkLine(it.r.walk)]
-    it.text = [...it.lines.join('\n')]
-    it.total = it.text.length
-    it.typed = -1
+    it.facts = [name, rest.join(' · '), ...f.lines, walkLine(it.r.walk)]
+    label(it)
     if (chosen?.it !== it) typeOut(it, -1)
   })
 }
@@ -586,13 +622,19 @@ function frame (now) {
   then = now
   const { x, z } = me
   step(dt)
-  sound.frame(me, Math.hypot(me.x - x, me.z - z), items, t)
+  const walked = Math.hypot(me.x - x, me.z - z)
+  sound.frame(me, walked, items, t)
   life(t)
+  // closer to what is scanned, until the player walks on
+  if (wound && walked > 1e-3) wound.zoom = 1
+  const zoom = wound?.zoom ?? 1
+  if (Math.abs(camera.zoom - zoom) > 1e-3) { camera.zoom += (zoom - camera.zoom) * Math.min(1, dt * 4); camera.updateProjectionMatrix() }
   camera.position.set(me.x, me.y, me.z)
   camera.rotation.set(me.pitch, me.yaw, 0)
   sky.position.set(me.x, 0, me.z)
+  if (wound) scan.turn(wound, t)
   renderer.render(scene, camera)
-  heavens.update(camera, playing != null) // what the player gazes at in the sky, named; not while a replay turns the view
+  heavens.update(camera, playing != null) // what the player gazes at in the sky, named; not while a replay or a scan turns the view
   // the tapped thing's details once the player stands beside it, over it while it is in view, the whole label on the
   // screen; walking away hides them
   if (chosen) {
@@ -600,10 +642,10 @@ function frame (now) {
     if (chosen.from == null && walk == null && d < NEAR) { chosen.from = now; sound.greet(it) }
     else if (chosen.from != null && d > NEAR + 1) choose(null)
   }
-  // a replay under way: its lines in the label, its name over them, and the view on it, until it ends
+  // a replay or a scan under way: its lines in the label, its name over them, and the view on it, until it ends
   if (playing) {
-    const r = replay.update(playing, t)
-    if (r == null) endReplay(true)
+    const r = playing.by.update(playing, t)
+    if (r == null) endPlaying(true)
     else {
       playing.anchor = r.anchor
       if (!playing.free) {
@@ -628,7 +670,7 @@ function frame (now) {
     v3.copy(it.look).project(camera)
     it.el.hidden = !(v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1)
     if (!it.el.hidden) {
-      v3.copy((playing?.it === it && playing.anchor) || it.anchor).project(camera)
+      v3.copy((playing?.it === it && playing.anchor) || wound?.anchor || it.anchor).project(camera)
       const w = it.el.offsetWidth / 2 + 6, h = it.el.offsetHeight + 4
       it.el.style.left = clamp((v3.x + 1) / 2 * innerWidth, w, innerWidth - w) + 'px'
       it.el.style.top = clamp((1 - v3.y) / 2 * innerHeight, h + 8, innerHeight - 8) + 'px'

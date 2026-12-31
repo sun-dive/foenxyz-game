@@ -3,7 +3,8 @@
 // answering the other. Each egg's warm hum, breathing with its glow, and its tiny glassy ticks; the birds' chirps, lower
 // the more a bird has grown; the player's own steps; and a bleep for each character of a label as it is typed. Each comes
 // from where it stands, louder the nearer, and turns with the player. And a replay's moments: the light falling and
-// landing, a bird burning up and bursting, the shell straining, then breaking like glass, a bell for each stage grown.
+// landing, a bird burning up and bursting, the shell straining, then breaking like glass, a bell for each stage grown; and
+// a DNA scan's own tune (scan.js).
 // They are the sounds of the farm's films, the night's at the films' levels, a replay's quieter.
 // Each is drawn once, when it is first wanted, from seeded chance, so it is the same every time: a short one by the page, a
 // longer one beside it, in a worker, so the picture never waits. A browser keeps a page silent until it is tapped, so
@@ -324,7 +325,14 @@ export function makeSound ({ began = () => {} } = {}) {
     play(made(`chirp ${kind}`, () => chirp(CHIRPS[kind])), out, { level: loudAt(d / near) * between(0.8, 1.2), side: 0.8 * side, rate: voice(it) * between(0.94, 1.06), at })
   }
 
-  // a replay over, or left: what still rings fades out
+  // what is heard of one egg or bird, from where it stands: as loud from `near` times as far as another sound
+  function hear (it, near, seconds = Infinity) {
+    over()
+    if (ctx == null || !on) return null
+    const side = node('StereoPanner', {}, out), level = node('Gain', { gain: loudAt(from(me, it).d / near) }, side)
+    return (playing = { it, near, side, level, end: ctx.currentTime + seconds })
+  }
+  // a replay or a scan over, or left: what still rings fades out
   function over () {
     if (playing == null) return
     const { level } = playing
@@ -366,7 +374,8 @@ export function makeSound ({ began = () => {} } = {}) {
         due.eggs = c + 0.06
         items.forEach((it, i) => { if (it.kind === 'egg' && from(me, it).d < FAR[1]) humFrom(it, i, t) })
         for (const [it, e] of eggs) if (from(me, it).d >= FAR[1] || !items.includes(it)) { hum.disconnect(e.gain); e.gain.disconnect(); e.side.disconnect(); eggs.delete(it) }
-        if (playing) { const { d, side } = from(me, playing.it); playing.level.gain.setTargetAtTime(loudAt(d / 2.5), c, 0.06); playing.side.pan.setTargetAtTime(0.6 * side, c, 0.06) }
+        if (playing) { const { d, side } = from(me, playing.it); playing.level.gain.setTargetAtTime(loudAt(d / playing.near), c, 0.06); playing.side.pan.setTargetAtTime(0.6 * side, c, 0.06) }
+        if (c > playing?.end) over()
       }
       if (c >= due.owl) {
         const [first, answer] = Math.random() < 0.6 ? [0, 1] : [1, 0]
@@ -403,14 +412,16 @@ export function makeSound ({ began = () => {} } = {}) {
 
     /** A replay's moments, [{ name, t, to, note }] in seconds from now, heard from its egg or bird until it is over. */
     replay (it, moments) {
-      over()
-      if (ctx == null || !on) return
-      const side = node('StereoPanner', {}, out), level = node('Gain', { gain: loudAt(from(me, it).d / 2.5) }, side), t0 = ctx.currentTime, mine = playing = { it, side, level }
+      const mine = hear(it, 2.5)
+      if (mine == null) return
+      const { level } = mine, t0 = ctx.currentTime
       for (const { name, t, to = t, note } of moments) {
         if (name === 'chirp') play(made(`chirp ${note}`, () => chirp(CHIRPS[note])), level, { at: t0 + t, level: 1.4 })
         else long(name, to - t, note).then((b) => { if (playing === mine) play(b, level, { at: t0 + t }) })
       }
     },
+    /** A sound that makes itself, tune(ctx, to), and is done in so many seconds: heard from its egg or bird. */
+    live (it, near, seconds, tune) { const mine = hear(it, near, seconds); if (mine) tune(ctx, mine.level) },
     over,
   }
 }

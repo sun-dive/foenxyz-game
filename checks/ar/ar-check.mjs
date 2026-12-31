@@ -187,8 +187,8 @@ const parts = {
       await b.until(`document.querySelector('.tag:not([hidden]) .menu')`, 12000)
       return b.ev(`[...document.querySelectorAll('.tag:not([hidden]) .menu > *')].map((e) => e.textContent)`)
     }
-    const eggs = await menu('egg'); ok(eggs?.join() === '▶ Burst', "the farm: an egg's menu has no AR", eggs?.join(' · '))
-    const birds = await menu('bird'); ok(birds?.join() === '▶ Burst and hatch,▶ Hatch to now,📷 AR', "a bird's menu: its replays, then 📷 AR", birds?.join(' · '))
+    const eggs = await menu('egg'); ok(eggs?.join() === '▶ Burst,🧬 DNA scan', "the farm: an egg's menu has no AR", eggs?.join(' · '))
+    const birds = await menu('bird'); ok(birds?.join() === '▶ Burst and hatch,▶ Hatch to now,🧬 DNA scan,📷 AR', "a bird's menu: its replays, its scan, then 📷 AR", birds?.join(' · '))
     const its = await b.ev(`(() => { const it = __farm.items.find((i) => i.kind === 'bird'); return { script: it.r.lockHex, stage: it.stage, traits: JSON.stringify(it.traits) } })()`)
     await b.press('.menu a'); await b.until('window.__t', 15000)
     ok((await b.where()) === '/ar/' && (await b.ev('location.hash')) === `#script=${its.script.slice(0, FIELDS)}`, '📷 AR opens the AR page with that bird in the link')
