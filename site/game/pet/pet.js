@@ -1,11 +1,13 @@
 // © 2026 sun-dive. Business Source License 1.1 - see LICENSE.
-// foen.xyz/pet: a player's own eggs and birds, one at a time, in 3D with their 42 traits, opened from their wallet. The
-// link carries what the page draws, all of it public; what follows the # is never sent to the site.
+// foen.xyz/pet: a player's own eggs and birds, one at a time, in 3D with their 42 traits, opened from their wallet, or one
+// scanned on the farm. The link carries what the page draws, all of it public; what follows the # is never sent to the site.
 //   #script=<a token's locking script, or its fields alone, hex>   once for each egg and bird
 //   &dna=<42 traits, hex>   after an egg's script: the egg's own traits, once its block is mined
+//   &scanned=1              after a script: its DNA has been scanned already, on the farm
 //   &at=<n>                 which of them to open on, from 0
 // An egg's script lists its parent's traits until it hatches; its own are fixed by the block it was mined in. The DNA scan
-// shows those: each trait, the step it took from the parent's, and the chick and the grown bird it hatches into.
+// shows those: each trait, the step it took from the parent's, and the chick and the grown bird it hatches into. A bird's
+// traits are in its script, so they are listed at once, and its scan winds them round it.
 // The token and the night round it are drawn by the genesis's own code (draw-copy/), run before this.
 (function () {
 'use strict'
@@ -49,10 +51,12 @@ function petsOf (hash) {
       pets.push({ egg, generation: numberOf(token.generation), stage: egg ? 0 : clamp(numberOf(token.stage), 0, GROWN),
         script: token.traits, own: egg ? null : token.traits, scanned: false })
     }
+    if (k === 'scanned' && pets.length > 0) pets.at(-1).scanned = true
     // an egg's own traits: each at most one step from its parent's
     const last = pets.at(-1), dna = k === 'dna' && last?.egg && /^[0-9a-f]{84}$/i.test(v) ? fromHex(v) : null
     if (dna?.every((b, i) => b <= 2 * MIDDLE && Math.abs(b - last.script[i]) <= 1)) last.own = dna
   }
+  for (const p of pets) p.scanned &&= p.own != null
   return pets
 }
 const link = () => { try { return decodeURIComponent(location.hash.slice(1)) } catch { return location.hash.slice(1) } }
@@ -121,14 +125,15 @@ function framed (points, [turn, tilt, fill]) {
   }
   return { target: middle, home: { turn, tilt, dist } }
 }
-// (an egg's strands turn, so their beads are framed at every turn)
+// (its strands turn, so their beads are framed at every turn)
 const allRound = (points, { x, z }) => points.flatMap((p) => Array.from({ length: 12 }, (_, i) => {
   const a = i / 6 * Math.PI, dx = p.x - x, dz = p.z - z
   return new THREE.Vector3(x + dx * Math.cos(a) + dz * Math.sin(a), p.y, z - dx * Math.sin(a) + dz * Math.cos(a))
 }))
-const frameNow = () => shown.egg
-  ? framed([...pointsOf([shown.egg]), ...(shown.strands ? allRound(shown.strands.userData.beads.map((b) => b.getWorldPosition(new THREE.Vector3())), shown.egg.position) : [])], SEEN.egg)
-  : framed(piecesOf(shown.bird, part), SEEN[part ?? 'whole'])
+const frameNow = () => {
+  const beads = shown.strands && part == null ? allRound(shown.strands.userData.beads.map((b) => b.getWorldPosition(new THREE.Vector3())), shown.strands.position) : []
+  return framed([...(shown.egg ? pointsOf([shown.egg]) : piecesOf(shown.bird, part)), ...beads], SEEN[shown.egg ? 'egg' : part ?? 'whole'])
+}
 
 // the eye goes to where it now belongs: at once, or gliding there
 function goHome (glideFor = 0) {
@@ -157,6 +162,7 @@ function standBird (stage) {
   clear()
   const { bird, size } = placeBird(scene, env, traits, stage)
   shown = { bird, size, stage, traits }
+  wind()
 }
 function layEgg () {
   const pet = pets[at]
@@ -164,14 +170,16 @@ function layEgg () {
   // its shell in its family's colours: those of the bird whose traits its script lists
   const { egg } = placeEgg(scene, looks(pet.script))
   shown = { egg, light: egg.children.find((o) => o.isPointLight), halo: egg.children.find((o) => o.isSprite) }
-  if (pet.scanned) wind(pet)
+  wind()
 }
 
-// ---- an egg's DNA: two strands round it, 21 beads on each, one for each trait from the first at the foot to the last at
-// the top: gold for a step up from its parent's, blue for a step down, dim for none; larger the further the trait stands
-// from the first bird's ----
-const UP = '#ffc46b', DOWN = '#7f98ff', STILL = '#66708c'
-function wind (pet) {
+// ---- its DNA: two strands wound round it, 21 beads on each, one for each trait from the first at the foot to the last at
+// the top: gold for a step up, blue for a step down, dim for none, larger the further the trait stands from the first
+// bird's. Made to go round an egg; a bird's are made larger. In the scan a ring of light climbs them, and each bead shows,
+// and sounds, as it passes ----
+const UP = '#ffc46b', DOWN = '#7f98ff', SAME = '#66708c', SCAN_MS = 2400
+const ringAt = (t) => 0.06 + ease(t) * 0.92, reached = (y) => 0.5 - Math.sin(Math.asin(1 - 2 * (y - 0.06) / 0.92) / 3) // its height at a time, and the time of a height
+function strandsOf (THREE, glow, own, moves) {
   const g = new THREE.Group(), along = (i, strand) => {
     const a = i / 20 * Math.PI * 2 * 1.25 + strand * Math.PI, y = 0.1 + i / 20 * 0.82, r = 0.44 - 0.1 * (i / 20) ** 2
     return new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r)
@@ -181,30 +189,47 @@ function wind (pet) {
     const line = new THREE.CatmullRomCurve3(Array.from({ length: 21 }, (_, i) => along(i, strand)))
     g.add(new THREE.Mesh(new THREE.TubeGeometry(line, 80, 0.004, 4), thread))
   }
-  g.userData.beads = Array.from(pet.own, (b, k) => {
-    const move = b - pet.script[k], colour = move > 0 ? UP : move < 0 ? DOWN : STILL, far = Math.sqrt(Math.abs(b - MIDDLE) / MIDDLE)
+  g.userData.beads = Array.from(own, (b, k) => {
+    const move = moves[k], colour = move > 0 ? UP : move < 0 ? DOWN : SAME, far = Math.sqrt(Math.abs(b - MIDDLE) / MIDDLE)
     const bead = new THREE.Mesh(new THREE.OctahedronGeometry(0.016 + 0.022 * far, 0), new THREE.MeshBasicMaterial({ color: colour }))
     bead.position.copy(along(k >> 1, k & 1))
-    if (move !== 0) bead.add(FOEN.shapes.glow(THREE, colour, 0.13 + 0.1 * far, 0.55))
+    if (move !== 0) bead.add(glow(THREE, colour, 0.13 + 0.1 * far, 0.55))
     g.add(bead)
     return bead
   })
-  g.position.copy(shown.egg.position)
+  return g
+}
+const ringOf = (THREE) => new THREE.Mesh(new THREE.CylinderGeometry(0.47, 0.47, 0.07, 40, 1, true),
+  new THREE.MeshBasicMaterial({ color: '#8fd0ff', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }))
+// each bead as its tune wants it: when the ring reaches it, its step, its strand and how far up it
+const notesOf = (strands, moves) => strands.userData.beads.map((b, k) => ({ at: reached(b.position.y), move: moves[k], strand: k & 1, rung: k >> 1 }))
+// ---- its DNA ends here ----
+
+// an egg's steps are from its parent, a bird's from the first bird
+const movesOf = (pet) => Array.from(pet.own, (b, k) => Math.sign(b - (pet.egg ? pet.script[k] : MIDDLE)))
+// one that has been scanned has its strands round it: an egg, or a bird at the stage it is at, from its feet to its top
+function wind () {
+  const pet = pets[at]
+  if (!pet.scanned || (shown.bird && (pet.egg || shown.stage !== pet.stage))) return
+  const g = strandsOf(THREE, FOEN.shapes.glow, pet.own, movesOf(pet))
+  if (shown.egg) g.position.copy(shown.egg.position)
+  else {
+    const [x, z] = FOEN.lowpoly.FEET, y = FOEN.scene.ground(x, z)
+    g.position.set(x, y, z)
+    g.scale.setScalar((pointsOf([shown.bird]).reduce((top, p) => Math.max(top, p.y), y) - y) / 0.92)
+  }
   scene.add(g)
   shown.strands = g
 }
-// the scan: a ring of light climbs the egg, and each bead shows, and sounds (sound.js), as it passes
-const SCAN_MS = 2400
-const ringAt = (t) => 0.06 + ease(t) * 0.92, reached = (y) => 0.5 - Math.sin(Math.asin(1 - 2 * (y - 0.06) / 0.92) / 3) // its height at a time, and the time of a height
 function startScan () {
   const pet = pets[at]
   pet.scanned = true
-  wind(pet)
-  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.47, 0.47, 0.07, 40, 1, true),
-    new THREE.MeshBasicMaterial({ color: '#8fd0ff', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }))
+  if (pet.egg) wind()
+  else { way = 'now'; part = growing = null; standBird(pet.stage) }
+  const ring = ringOf(THREE)
   shown.strands.add(ring)
   scan = { since: performance.now(), ring }
-  FOEN.scanSound.play(shown.strands.userData.beads.map((b, k) => ({ at: reached(b.position.y), move: pet.own[k] - pet.script[k], strand: k & 1, rung: k >> 1 })), SCAN_MS / 1000)
+  FOEN.scanSound.play(notesOf(shown.strands, movesOf(pet)), SCAN_MS / 1000)
   tell()
   goHome(900)
 }
@@ -264,10 +289,10 @@ function tell () {
   $('what').replaceChildren(b, [`generation ${pet.generation}`, ...(pet.egg ? [] : [pet.stage === 0 ? 'just hatched' : `stage ${pet.stage} of ${GROWN}`])].join(' · '))
   $('others').hidden = pets.length < 2
   $('which').textContent = `${at + 1} of ${pets.length}`
-  const known = pet.own != null && (!pet.egg || pet.scanned) && scan == null
+  const known = pet.own != null && (!pet.egg || (pet.scanned && scan == null))
   const ways = !known ? [] : pet.egg ? [['egg', 'Egg'], ['chick', 'Chick'], ['grown', 'Grown']] : pet.stage < GROWN ? [['now', 'Now'], ['grown', 'Grown']] : []
-  $('ways').replaceChildren(...(known ? ways.map(([k, text]) => { const w = button(text, () => show(k)); w.setAttribute('aria-pressed', String(way === k)); return w })
-    : [button(scan ? '🧬 Scanning…' : '🧬 DNA scan', startScan, { id: 'scan', disabled: pet.own == null || scan != null })]))
+  $('ways').replaceChildren(...ways.map(([k, text]) => { const w = button(text, () => show(k)); w.setAttribute('aria-pressed', String(way === k)); return w }),
+    ...(pet.scanned && !scan ? [] : [button(scan ? '🧬 Scanning…' : '🧬 DNA scan', startScan, { id: 'scan', disabled: pet.own == null || scan != null })]))
   $('told').replaceChildren(...(known ? [line('Steps from the first bird, 63 at most each way.' + (pet.egg ? ' ▲▼ the step this egg took from its parent.' : ''))]
     : [line(scan ? 'Reading its DNA…' : pet.own ? 'Its traits are already fixed, by the block it was mined in. Scan it to see them, and the foenxyz it hatches into.'
       : 'Its traits are fixed once its block is mined. Come back then to scan it.', 'say')]))
@@ -386,7 +411,8 @@ function frame (now) {
     shown.light.intensity = 3.5 * (0.7 + 0.45 * p)
     shown.halo.material.opacity = 0.7 * (0.75 + 0.35 * p)
   }
-  if (shown.strands) shown.strands.rotation.y = s * 0.35
+  // the strands turn; out of the way while one part is looked at closely
+  if (shown.strands) { shown.strands.rotation.y = s * 0.35; shown.strands.visible = part == null }
   camera.setViewOffset(innerWidth, innerHeight, -aside.x, -aside.y, innerWidth, innerHeight)
   look(camera, view, glide ? { dist: view.dist } : home, target, innerWidth, innerHeight)
   renderer.render(scene, camera)

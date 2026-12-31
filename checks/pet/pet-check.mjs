@@ -2,11 +2,12 @@
 // The 3D view of a player's own egg or bird (site/game/pet), driven in headless Chromium. First, offline, what it fetches
 // and the names it gives the traits; then four parts, all at once:
 //   traits  a hatch as the chain recorded it: the egg's DNA scan shows the 42 traits of the bird it became, each arrow the
-//           step from its parent; that bird, opened by its own script, shows the same
-//   links   what opens it: the wallet's OPEN; an egg not yet mined; links that are no foenxyz, or no such DNA
+//           step from its parent; that bird, opened by its own script, shows the same, and its scan winds them round it
+//   links   what opens it: the wallet's 3D view button; an egg not yet mined; one scanned on the farm; links that are no
+//           foenxyz, or no such DNA
 //   framing birds at the ends of every trait, at three ages, whole in what the words leave free of a phone held upright, a
-//           phone sideways and a desktop; and each trait's row goes to the part it shows on
-//   sound   the DNA scan's sound: none before it, the same at every scan, each egg's its own, never past full scale
+//           phone sideways and a desktop, their strands too once scanned; and each trait's row goes to the part it shows on
+//   sound   the DNA scan's sound: none before it, the same at every scan, another copy's another, never past full scale
 // usage: node pet-check.mjs [part ...]      all four, or those named. Needs chromium.
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -146,6 +147,21 @@ const PARTS = {
     await b.press('›'); await b.still()
     const hatched = await b.rows()
     ok(inOrder(hatched) === real.join() && hatched.every((r) => r[2] === 0), 'the bird itself, by its own script: the same 42, and no arrows', (await b.says()).which)
+    // a bird's scan: its strands wound round it as it is, from its feet to its top, away while it is grown or one part of it
+    // is looked at
+    const strands = () => b.ev(`(() => { const { shown, pointsOf } = __t, g = shown.strands; if (!g?.visible) return null
+      const at = g.userData.beads.map((m) => m.getWorldPosition(new THREE.Vector3()).y), top = Math.max(...pointsOf([shown.bird]).map((p) => p.y)), foot = g.position.y
+      return { colours: g.userData.beads.map((m) => m.material.color.getHexString()), from: (Math.min(...at) - foot) / (top - foot), to: (Math.max(...at) - foot) / (top - foot) } })()`)
+    ok((await b.says()).ways === 'Now · Grown · 🧬 DNA scan' && await strands() == null, "a bird's traits listed at once, and its scan offered beside its ages")
+    await b.press('DNA scan'); await b.still()
+    const wound = await strands(), after = await b.says()
+    ok(wound?.colours.join() === real.map((v) => v > 0 ? 'ffc46b' : v < 0 ? '7f98ff' : '66708c').join(), "scanned: a bead for each trait round it, gold for one up from the first bird's, blue for one down")
+    ok(wound?.from > 0.05 && wound.from < 0.2 && Math.abs(wound.to - 1) < 0.02, 'from its feet to its top', `${wound?.from.toFixed(2)} to ${wound?.to.toFixed(2)} of its height`)
+    ok(after.ways === 'Now · Grown' && after.rows === 42, 'its 42 traits still listed, its scan done', after.ways)
+    await b.press('Grown'); await b.still(); const grown = await strands()
+    await b.press('Now'); await b.still(); const back = await strands()
+    await b.ev("document.querySelector('button.trait').click()"); await b.still(); await b.ev('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))'); const close = await strands()
+    ok(grown == null && back != null && close == null, 'the strands are the bird\'s as it is: away while it is grown, or one part of it is looked at')
     // each name beside its own byte in the genesis's list (render/genesis/foenxyz-traits.txt)
     const names = []
     for (const l of readFileSync(join(RENDER, 'genesis/foenxyz-traits.txt'), 'utf8').split('\n')) {
@@ -160,16 +176,21 @@ const PARTS = {
 
   async links () {
     const { ok, print } = lines('links'), b = await browser('links')
-    // the wallet's OPEN: its own code, given three tokens, one of them an egg whose block it has read, one an egg not yet mined
+    // the wallet's 3D view button: its own code, given three tokens, one of them an egg whose block it has read, one an egg not yet mined
     const app = readFileSync(join(WALLET, 'src/app.js'), 'utf8'), from = app.indexOf('const FX_PET = '), code = app.slice(from, app.indexOf('\n}\n', app.indexOf('function fxPetUrl(', from)) + 2)
     const held = [[hex(hatch.bird), 'a'], [hex(hatch.egg), 'b'], [hex(hatch.egg), 'c']].map(([lockHex, id]) => ({ txId: id.repeat(64), outputIndex: 0, lockHex }))
     const link = new Function('FOENXYZ_PHASE', 'FOENXYZ_FIELDS_BYTES', 'fxState', 'fxDna', 'fxBirthTxId', 'fxOutpoint', 'fxGroups', 'fxBirds', `${code}\nreturn fxPetUrl`)(FOENXYZ_PHASE, FOENXYZ_FIELDS_BYTES,
       (t) => tokenAt(bytes(t.lockHex)), new Map([[held[1].txId, dna]]), (t) => t.txId, (t) => `${t.txId}:${t.outputIndex}`, (birds) => new Map(birds.map((t) => [t.txId, [t]])), held)
     const opens = async (t) => { const u = new URL(link(t)); await b.open(u.hash.slice(1), '/quick'); return { at: u.origin + u.pathname, ...await b.says() } }
     const e = await opens(held[1])
-    ok(e.at === 'https://foen.xyz/pet/' && e.what === 'Egg · generation 1'.replace(' · ', '') && e.which === '2 of 2' && e.ways === '🧬 DNA scan', "the wallet's OPEN on an egg: that egg, its scan ready, and the player's others beside it", `${e.what}, ${e.which}`)
-    const p = await opens(held[0]); ok(/^Phoenix/.test(p.what) && p.which === '1 of 2' && p.rows === 42, 'on a bird: that bird, its 42 traits at once', `${p.what}, ${p.which}`)
-    const soon = await opens(held[2]); ok(/^Egg/.test(soon.what) && soon.which === '3 of 3' && soon.ways === '🧬 DNA scan (off)' && /fixed once its block is mined/.test(soon.told), 'on an egg not yet mined: the scan off, and why', soon.told)
+    ok(e.at === 'https://foen.xyz/pet/' && e.what === 'Egg · generation 1'.replace(' · ', '') && e.which === '2 of 2' && e.ways === '🧬 DNA scan', "the wallet's 3D view of an egg: that egg, its scan ready, and the player's others beside it", `${e.what}, ${e.which}`)
+    const p = await opens(held[0]); ok(/^Phoenix/.test(p.what) && p.which === '1 of 2' && p.rows === 42 && /DNA scan$/.test(p.ways), 'of a bird: that bird, its 42 traits at once, its scan ready', `${p.what}, ${p.which}`)
+    const soon = await opens(held[2]); ok(/^Egg/.test(soon.what) && soon.which === '3 of 3' && soon.ways === '🧬 DNA scan (off)' && /fixed once its block is mined/.test(soon.told), 'of an egg not yet mined: the scan off, and why', soon.told)
+    // the farm's link, to one scanned there
+    const there = async (hash) => { await b.open(hash, '/quick'); return { ...await b.says(), strands: await b.ev('!!__t.shown.strands') } }
+    const [eggThere, birdThere, early] = [await there(`script=${egg}&dna=${dna}&scanned=1`), await there(`script=${bird}&scanned=1`), await there(`script=${egg}&scanned=1`)]
+    ok(eggThere.rows === 42 && eggThere.strands && eggThere.ways === 'Egg · Chick · Grown' && birdThere.rows === 42 && birdThere.strands && birdThere.ways === 'Now · Grown', "one scanned on the farm: its 42 traits and its strands at once, no scan asked for again")
+    ok(early.rows === 0 && !early.strands && early.ways === '🧬 DNA scan (off)', 'said to be scanned, its traits not known: not taken')
     const none = async (what, hash) => { await b.open(hash, '/quick'); const s = await b.says(); ok(s.what === '' && s.rows === 0 && /from your own wallet/.test(s.told), `${what}: no egg or bird, and the way to the wallet`) }
     await none('no link', ''); await none('a link that is no foenxyz', 'script=zz&dna=12'); await none('a trait past its end', `script=${bred(two(127) + every(63).slice(2), 3)}`)
     await b.open(`script=${egg}&dna=${two(bytes(egg.slice(AT))[0] + 2)}${egg.slice(AT + 2)}`, '/quick')
@@ -184,6 +205,10 @@ const PARTS = {
     // how much of the token falls outside what the words leave free, in px (0: all of it inside)
     const OUT = `(() => { const { shown, pointsOf, camera, free } = __t; camera.updateMatrixWorld(); let out = 0
       for (const p of pointsOf([shown.bird ?? shown.egg])) { p.project(camera); const x = (p.x + 1) / 2 * innerWidth, y = (1 - p.y) / 2 * innerHeight; out = Math.max(out, free.x - x, x - free.x - free.w, free.y - y, y - free.y - free.h) } return Math.round(out) })()`
+    // the same of its beads, all the way round
+    const BEADS = `(() => { const { shown, camera, free } = __t, g = shown.strands, v = new THREE.Vector3(); if (!g) return null; camera.updateMatrixWorld(); let out = 0
+      for (let k = 0; k < 24; k++) { g.rotation.y = k / 24 * 2 * Math.PI; g.updateWorldMatrix(true, true)
+        for (const m of g.userData.beads) { v.setFromMatrixPosition(m.matrixWorld).project(camera); const x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight; out = Math.max(out, free.x - x, x - free.x - free.w, free.y - y, y - free.y - free.h) } } return Math.round(out) })()`
     // every row tapped: how far the part it goes to stands from the middle
     const TAP = `(async () => { const frame = () => new Promise((r) => requestAnimationFrame(r)), off = []
       for (const row of document.querySelectorAll('button.trait')) { row.click(); while (__t.busy) await frame(); await frame(); const { camera, free, piecesOf, shown, LIST } = __t, part = LIST[+row.dataset.k][3]; camera.updateMatrixWorld()
@@ -197,6 +222,12 @@ const PARTS = {
         const px = await b.ev(OUT); if (!(px <= 0)) out.push(`${what}, stage ${stage}: ${px} px out`)
       }
       ok(out.length === 0, `${name}: nine birds whole in the free part`, out.join('; '))
+      const cut = []
+      for (const [what, hash] of [['an egg', `script=${egg}&dna=${dna}`], ...[0, 126].flatMap((v) => [0, 10, 21].map((stage) => [`every trait at ${v}, stage ${stage}`, `script=${bred(every(v), stage)}`]))]) {
+        await b.open(`${hash}&scanned=1`, '/quick'); await b.still()
+        const px = await b.ev(BEADS); if (!(px <= 0) || !(await b.ev(OUT) <= 0)) cut.push(`${what}: ${px} px out`)
+      }
+      ok(cut.length === 0, `${name}: an egg and six birds, scanned: whole, and their beads too, whichever way they have turned`, cut.join('; '))
       await b.open(`script=${bred(every(126), 21)}`, '/quick'); await b.still()
       const [n, off] = await b.ev(TAP) ?? [0, ['no answer']]
       ok(n === 40 && off.length === 0, `${name}: each of the 40 rows drawn goes to its part, in the middle`, off.join('; '))
@@ -222,11 +253,12 @@ const PARTS = {
         return { before, made, peak, early, end, notes } } })()`
     const other = Uint8Array.from(hatch.header); other[70] ^= 0x5a // the same egg's copy, in another block
     const copy = hex(hatchTraits(bytes(egg.slice(AT)), other)), b = await browser('sound', undefined, HELD), heard = []
-    for (const [d, still] of [[dna, false], [dna, true], [dna, true], [copy, true]]) { await b.open(`script=${egg}&dna=${d}`); heard.push(await b.ev(`__scan(${still})`)) }
-    const [one, tune, again, another] = heard
+    for (const [link, still] of [[`${egg}&dna=${dna}`, false], [`${egg}&dna=${dna}`, true], [`${egg}&dna=${dna}`, true], [`${egg}&dna=${copy}`, true], [bird, true]]) { await b.open(`script=${link}`); heard.push(await b.ev(`__scan(${still})`)) }
+    const [one, tune, again, another, birds] = heard
     ok(one.before === 0 && one.early === 0 && one.made === 1, 'silent until the scan is pressed, its sound made only then')
     ok(one.peak > 0.05 && heard.every((h) => h.peak < 0.9), 'heard, and never past full scale', heard.map((h) => h.peak.toFixed(2)).join(', '))
     ok(tune.notes === again.notes && tune.notes !== another.notes, "an egg's tune is the same at every scan, and another copy's is its own")
+    ok(birds.early === 0 && birds.notes === tune.notes, 'the bird it hatched into plays the same: its parent is the first bird, so both took the same steps')
     ok(one.end < 0.02, 'over within five seconds', one.end.toFixed(3))
     // each bead sounds as the ring reaches it: the page's own two sums, one the other's inverse
     const sums = /const ringAt = .*/.exec(script)?.[0].replace(/\/\/.*/, '') ?? '', { ringAt, reached } = new Function(`const ease = (t) => t * t * (3 - 2 * t); ${sums}; return { ringAt, reached }`)()

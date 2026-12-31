@@ -13,8 +13,8 @@
 <script defer src="../draw-copy/lowpoly.js"></script>
 <script defer src="../draw-copy/looks.js"></script>
 <script defer src="../draw-copy/scene.js"></script>
-<script defer src="sound.js?v=1"></script>
-<script defer src="pet.js?v=1"></script>
+<script defer src="sound.js?v=2"></script>
+<script defer src="pet.js?v=2"></script>
 <style>
   [hidden] { display: none !important; }
   * { box-sizing: border-box; }
@@ -35,9 +35,10 @@
   #others button { width: 44px; height: 36px; font-size: 20px; }
   #what { margin: 4px 0 10px; font-size: 15px; font-weight: 400; text-shadow: 0 1px 3px #000; }
   #what b { font-size: 19px; margin-right: 6px; }
-  #ways { display: flex; gap: 8px; }
+  #ways { display: flex; flex-wrap: wrap; gap: 8px; }
   #ways button { height: 42px; padding: 0 16px; }
   #ways button[aria-pressed="true"], #scan { background: #f3c76a; color: #1b1206; }
+  #scan:not(:first-child) { margin-left: 14px; }
 
   /* its traits: under the picture on a phone held upright, beside it where there is room. No row can be tapped in the
      strip at the screen's very bottom, where a phone keeps its own Back */
